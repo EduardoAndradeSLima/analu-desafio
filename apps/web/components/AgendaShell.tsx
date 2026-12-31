@@ -22,25 +22,24 @@ export function AgendaShell() {
   const [cancelTarget, setCancelTarget] = useState<AppointmentDTO | null>(null);
   const [encaixeOpen, setEncaixeOpen] = useState(false);
 
-  if (!ctrl.boot) {
+  if (ctrl.bootError) {
     return (
-      <div className="min-h-screen bg-[#F6F4EE] px-6 py-12 text-sm text-[#5B655E]">
-        Inicializando agenda e banco SQLite...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#F6F4EE] px-6 text-center">
+        <p className="font-serif text-2xl text-[#16211B]">Não foi possível iniciar a agenda</p>
+        <p className="text-sm text-[#5B655E]">{ctrl.bootError}</p>
+        <button type="button" onClick={() => void ctrl.loadBootstrap()} className="h-9 rounded-md bg-[#1D6B52] px-4 text-xs font-semibold text-white">Tentar novamente</button>
       </div>
     );
   }
+  if (!ctrl.boot) return <div className="min-h-screen bg-[#F6F4EE] px-6 py-12 text-sm text-[#5B655E]">Inicializando agenda e banco SQLite...</div>;
 
   const todayYmd = getZonedParts(Date.now(), ctrl.boot.clinic.timeZone).ymd;
+  const defaultPatientId = ctrl.boot.patients[0]?.id ?? "pat-01";
+  const defaultProName = ctrl.boot.professionals[0]?.name ?? "médico";
 
   const handleMenuAction = (appt: AppointmentDTO, action: MenuActionId) => {
-    if (action === "reschedule") {
-      setRescheduleTarget(appt);
-      return;
-    }
-    if (action === "cancel") {
-      setCancelTarget(appt);
-      return;
-    }
+    if (action === "reschedule") { setRescheduleTarget(appt); return; }
+    if (action === "cancel") { setCancelTarget(appt); return; }
     void ctrl.handleStatusAction(appt, action);
   };
 
@@ -100,14 +99,13 @@ export function AgendaShell() {
               weekDays={ctrl.weekDays}
               appointments={ctrl.appointments}
               clinicTimeZone={ctrl.boot.clinic.timeZone}
+              displayTimeZone={ctrl.displayTimeZone}
+              onSelectAppointment={(appt) => setRescheduleTarget(appt)}
               onMoveAppointment={(appt, targetMs) =>
                 void ctrl.mutateAppointment(
                   appt.id,
                   { startsAtMs: targetMs },
-                  {
-                    startsAtMs: targetMs,
-                    endsAtMs: targetMs + (appt.endsAtMs - appt.startsAtMs),
-                  },
+                  { startsAtMs: targetMs, endsAtMs: targetMs + (appt.endsAtMs - appt.startsAtMs) },
                   `Consulta #${appt.code} movida com sucesso.`,
                 )
               }
@@ -115,11 +113,9 @@ export function AgendaShell() {
           )}
 
           <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 font-mono text-[11px] text-[#5B655E]">
-            <span>
-              Locks atomicos SQLite em buckets de 5 min · Fuso {ctrl.boot.clinic.timeZone}
-            </span>
+            <span>Locks atômicos SQLite em buckets de 5 min · Fuso {ctrl.boot.clinic.timeZone}</span>
             <a href="/api/docs" className="underline decoration-[#DDD7CB] underline-offset-4 hover:text-[#1D6B52]">
-              Documentacao OpenAPI 3.1
+              Documentação OpenAPI 3.1
             </a>
           </footer>
         </div>
@@ -128,12 +124,12 @@ export function AgendaShell() {
           <WhatsAppAgentPanel
             clinicId={ctrl.clinicId}
             clinicTimeZone={ctrl.boot.clinic.timeZone}
+            patientId={defaultPatientId}
+            defaultProName={defaultProName}
             open={panelOpen}
             onClose={() => setPanelOpen(false)}
             onMutation={ctrl.loadAppointments}
-            onReceiptClick={(r) => {
-              if (r.appointmentId) ctrl.focusAppointment(r.appointmentId, r.startsAtMs);
-            }}
+            onReceiptClick={(r) => { if (r.appointmentId) ctrl.focusAppointment(r.appointmentId, r.startsAtMs); }}
           />
         ) : null}
       </main>
@@ -143,22 +139,20 @@ export function AgendaShell() {
         clinicId={ctrl.clinicId}
         clinicTimeZone={ctrl.boot.clinic.timeZone}
         onClose={() => setRescheduleTarget(null)}
-        onConfirm={async (appt, startsAtMs) => {
-          await ctrl.mutateAppointment(
+        onConfirm={(appt, startsAtMs) =>
+          ctrl.mutateAppointment(
             appt.id,
             { startsAtMs },
             { startsAtMs, endsAtMs: startsAtMs + (appt.endsAtMs - appt.startsAtMs) },
             `Consulta #${appt.code} remarcada.`,
-          );
-        }}
+          )
+        }
       />
 
       <CancelConfirmModal
         appointment={cancelTarget}
         onClose={() => setCancelTarget(null)}
-        onConfirm={async (appt) => {
-          await ctrl.handleStatusAction(appt, "cancel");
-        }}
+        onConfirm={(appt) => ctrl.handleStatusAction(appt, "cancel")}
       />
 
       <EncaixeModal
@@ -170,7 +164,6 @@ export function AgendaShell() {
         services={ctrl.boot.services}
         onClose={() => setEncaixeOpen(false)}
         onCreated={async () => { await ctrl.loadAppointments(); ctrl.showToast("Encaixe registrado com auditoria.", "info"); }}
-        onError={(msg) => ctrl.showToast(msg, "error")}
       />
 
       <ToastNotice toast={ctrl.toast} onDismiss={() => ctrl.setToast(null)} />

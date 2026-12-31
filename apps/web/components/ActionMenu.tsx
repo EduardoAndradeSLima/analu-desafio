@@ -22,6 +22,7 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
   const menuRef = useRef<HTMLDivElement | null>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const pendingEdge = useRef<"first" | "last">("first");
+  const wasOpenRef = useRef(false);
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -35,14 +36,11 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
     if (returnFocus) window.requestAnimationFrame(() => triggerRef.current?.focus());
   }, []);
 
-  const focusEdge = useCallback((edge: "first" | "last") => {
-    const enabled = enabledIndices();
-    if (enabled.length === 0) return;
-    itemRefs.current[edge === "first" ? enabled[0]! : enabled[enabled.length - 1]!]?.focus();
-  }, [enabledIndices]);
-
   useLayoutEffect(() => {
-    if (!open || !triggerRef.current || !menuRef.current) return;
+    if (!open || !triggerRef.current || !menuRef.current) {
+      wasOpenRef.current = false;
+      return;
+    }
     const t = triggerRef.current.getBoundingClientRect();
     const m = menuRef.current.getBoundingClientRect();
     const gap = 6;
@@ -50,8 +48,19 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
     const top = Math.max(8, Math.min(flipped ? t.top - m.height - gap : t.bottom + gap, window.innerHeight - m.height - 8));
     const left = Math.max(8, Math.min(t.right - m.width, window.innerWidth - m.width - 8));
     setCoords({ top, left, flipped });
-    focusEdge(pendingEdge.current);
-  }, [open, focusEdge]);
+
+    // Move focus only on false -> true transition so parent re-renders never steal focus
+    if (!wasOpenRef.current) {
+      wasOpenRef.current = true;
+      const enabled = enabledIndices();
+      if (enabled.length === 0) {
+        menuRef.current.focus();
+      } else {
+        const target = pendingEdge.current === "first" ? enabled[0]! : enabled[enabled.length - 1]!;
+        itemRefs.current[target]?.focus();
+      }
+    }
+  }, [open, enabledIndices]);
 
   useEffect(() => {
     if (!open) return;
@@ -79,20 +88,15 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
   }, [open, closeMenu]);
 
   const onTriggerKeyDown = (ev: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (ev.key === "ArrowDown" || ev.key === "Enter" || ev.key === " ") {
-      ev.preventDefault();
-      pendingEdge.current = "first";
-      setOpen(true);
-    } else if (ev.key === "ArrowUp") {
-      ev.preventDefault();
-      pendingEdge.current = "last";
-      setOpen(true);
-    }
+    if (ev.key === "Escape" && open) { ev.preventDefault(); closeMenu(true); }
+    else if (ev.key === "ArrowDown" || ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pendingEdge.current = "first"; setOpen(true); }
+    else if (ev.key === "ArrowUp") { ev.preventDefault(); pendingEdge.current = "last"; setOpen(true); }
   };
 
   const onMenuKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(true); return; }
-    if (ev.key === "Tab") { closeMenu(true); return; }
+    // Allow natural Tab / Shift+Tab flow without pulling focus back to trigger
+    if (ev.key === "Tab") { closeMenu(false); return; }
     const enabled = enabledIndices();
     if (enabled.length === 0) return;
     const curPos = enabled.indexOf(itemRefs.current.findIndex((el) => el === document.activeElement));
@@ -111,7 +115,7 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Acoes da consulta ${appointmentCode}`}
+        aria-label={`Ações da consulta ${appointmentCode}`}
         onClick={() => { pendingEdge.current = "first"; setOpen((v) => !v); }}
         onKeyDown={onTriggerKeyDown}
         className="flex h-10 w-10 items-center justify-center rounded-md border border-[#DDD7CB] bg-white text-[#16211B] transition-colors hover:bg-[#F6F4EE]"
@@ -124,11 +128,12 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
               ref={menuRef}
               id={menuId}
               role="menu"
+              tabIndex={-1}
               aria-labelledby={triggerId}
               data-flipped={coords.flipped ? "true" : "false"}
               onKeyDown={onMenuKeyDown}
               style={{ top: coords.top, left: coords.left }}
-              className="fixed z-50 min-w-[210px] rounded-lg border border-[#DDD7CB] bg-white p-1.5 shadow-lg"
+              className="fixed z-50 min-w-[230px] rounded-lg border border-[#DDD7CB] bg-white p-1.5 shadow-lg focus:outline-2 focus:outline-[#1D6B52]"
             >
               {actions.map((action, idx) => (
                 <button
@@ -145,16 +150,18 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
                     closeMenu(true);
                     onSelect(action.id);
                   }}
-                  className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm transition-colors ${
+                  className={`flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
                     !action.enabled
-                      ? "cursor-not-allowed text-[#5B655E]/55"
+                      ? "cursor-not-allowed text-[#5B655E]/80"
                       : action.destructive
                         ? "text-[#8E3B33] hover:bg-[#8E3B33]/10 focus:bg-[#8E3B33]/10"
                         : "text-[#16211B] hover:bg-[#F6F4EE] focus:bg-[#F6F4EE]"
                   }`}
                 >
                   <span>{action.label}</span>
-                  {!action.enabled ? <span className="ml-2 font-mono text-[10px] uppercase tracking-wider text-[#5B655E]/60">bloq.</span> : null}
+                  {!action.enabled ? (
+                    <span className="font-mono text-[10px] text-[#5B655E]/80">{action.reasonIfDisabled}</span>
+                  ) : null}
                 </button>
               ))}
             </div>,

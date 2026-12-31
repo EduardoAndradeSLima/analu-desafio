@@ -42,7 +42,7 @@ export function FilterBar({
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Buscar paciente ou #AP-xxx"
-            aria-label="Buscar paciente ou codigo"
+            aria-label="Buscar paciente ou código"
             className="h-9 w-full rounded-md border border-[#DDD7CB] bg-white pl-8 pr-3 text-sm text-[#16211B] placeholder:text-[#5B655E]/70"
           />
         </div>
@@ -77,7 +77,7 @@ export function FilterBar({
       </div>
 
       <div className="flex items-center gap-2">
-        <div role="group" aria-label="Modo de visualizacao" className="flex overflow-hidden rounded-md border border-[#DDD7CB] bg-white">
+        <div role="group" aria-label="Modo de visualização" className="flex overflow-hidden rounded-md border border-[#DDD7CB] bg-white">
           <button
             type="button"
             onClick={() => onViewChange("list")}

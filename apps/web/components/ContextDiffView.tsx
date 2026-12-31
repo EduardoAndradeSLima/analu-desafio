@@ -66,7 +66,7 @@ export function ContextDiffView({ clinicId, conversationId }: ContextDiffViewPro
           </div>
         </div>
         <div className="rounded-lg border border-[#DDD7CB] bg-white p-2.5">
-          <div className="font-mono text-[10px] text-[#5B655E]">Reducao</div>
+          <div className="font-mono text-[10px] text-[#5B655E]">Redução</div>
           <div className="tabular-nums mt-0.5 font-mono text-base font-semibold text-[#16211B]">
             -{diff.reductionPct}%
           </div>

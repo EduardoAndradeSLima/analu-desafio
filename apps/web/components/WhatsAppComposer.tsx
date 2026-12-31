@@ -6,6 +6,7 @@ interface WhatsAppComposerProps {
   input: string;
   sending: boolean;
   sampleDateLabel: string;
+  defaultProName: string;
   onInputChange: (val: string) => void;
   onSend: (textOverride?: string) => void;
 }
@@ -14,6 +15,7 @@ export function WhatsAppComposer({
   input,
   sending,
   sampleDateLabel,
+  defaultProName,
   onInputChange,
   onSend,
 }: WhatsAppComposerProps) {
@@ -22,7 +24,7 @@ export function WhatsAppComposer({
       <div className="mb-2 flex flex-wrap gap-1">
         <button
           type="button"
-          onClick={() => onSend(`Quero marcar consulta com Dra. Camila no dia ${sampleDateLabel} as 10h`)}
+          onClick={() => onSend(`Quero marcar consulta com ${defaultProName} no dia ${sampleDateLabel} às 10h`)}
           className="rounded border border-[#DDD7CB] bg-white px-2 py-1 text-[10px] font-medium text-[#16211B] hover:bg-[#EAE5DA]"
         >
           Marcar {sampleDateLabel} 10h
@@ -36,10 +38,7 @@ export function WhatsAppComposer({
         </button>
       </div>
       <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSend();
-        }}
+        onSubmit={(e) => { e.preventDefault(); onSend(); }}
         className="flex gap-1.5"
       >
         <input

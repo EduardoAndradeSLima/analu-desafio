@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { formatShortDatePtBr, formatWeekdayShortPtBr, getDayOfWeekFromYmd } from "@analu/core/browser";
 
 interface WeekDayStripProps {
@@ -17,6 +18,12 @@ export function WeekDayStrip({
   todayYmd,
   onSelectDay,
 }: WeekDayStripProps) {
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ behavior: "instant", inline: "center", block: "nearest" });
+  }, [selectedDay]);
+
   return (
     <nav
       aria-label="Dias da semana"
@@ -30,10 +37,11 @@ export function WeekDayStrip({
         return (
           <button
             key={ymd}
+            ref={isSelected ? activeRef : undefined}
             type="button"
             onClick={() => onSelectDay(ymd)}
             aria-pressed={isSelected}
-            className={`flex min-w-[78px] shrink-0 flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors sm:min-w-0 ${
+            className={`flex min-w-[84px] shrink-0 flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors sm:min-w-0 ${
               isSelected
                 ? "border-[#1D6B52] bg-[#1D6B52] text-white"
                 : "border-[#DDD7CB] bg-white text-[#16211B] hover:border-[#1D6B52]/50 hover:bg-[#FDFCF9]"
