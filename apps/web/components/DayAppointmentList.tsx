@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, AlertTriangle } from "lucide-react";
+import { Clock } from "lucide-react";
 import {
   formatTimeInZone,
   getTimeZoneLabel,
@@ -75,49 +75,41 @@ export function DayAppointmentList({
               }`}
             >
               <div className="order-1 sm:w-[106px] sm:shrink-0">
-                <div className="tabular-nums font-mono text-sm font-semibold text-[#16211B]">
+                <div className="tabular-nums text-sm font-semibold text-[#16211B]">
                   {startClinic}
                   <span className="font-normal text-[#5B655E]">–{endClinic}</span>
                 </div>
                 {tzDiffers ? (
-                  <div className="tabular-nums mt-0.5 flex items-center gap-1 font-mono text-[11px] text-[#1D6B52]">
+                  <div className="tabular-nums mt-0.5 flex items-center gap-1 text-[11px] text-[#1D6B52]">
                     <Clock className="h-3 w-3" aria-hidden="true" />
                     <span>
                       {startLocal} {getTimeZoneLabel(displayTimeZone)}
                     </span>
                   </div>
                 ) : (
-                  <div className="tabular-nums mt-0.5 font-mono text-[11px] text-[#5B655E]">
+                  <div className="tabular-nums mt-0.5 text-[11px] text-[#5B655E]">
                     {svc?.durationMin ?? 30} min
                   </div>
                 )}
               </div>
 
               <div className="order-3 col-span-2 min-w-0 sm:order-2 sm:flex-1">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[15px] font-semibold text-[#16211B] sm:truncate">
                     {appt.patientName}
                   </span>
                   {appt.beneficiaryName ? (
-                    <span className="rounded bg-[#EAE5DA] px-1.5 py-0.5 text-[11px] font-medium text-[#16211B]">
-                      Dep: {appt.beneficiaryName}
-                    </span>
-                  ) : null}
-                  <span className="tabular-nums font-mono text-[11px] text-[#5B655E]">
-                    #{appt.code}
-                  </span>
-                  {appt.isOverride ? (
-                    <span
-                      title={appt.overrideReason ?? "Encaixe autorizado"}
-                      className="inline-flex items-center gap-1 rounded border border-[#9A4D1C]/40 bg-[#9A4D1C]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#844118]"
-                    >
-                      <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                      ENC
+                    <span className="text-xs text-[#5B655E]">
+                      ({appt.beneficiaryName})
                     </span>
                   ) : null}
                 </div>
-                <p className="mt-0.5 text-xs text-[#5B655E] sm:truncate">
+                <p
+                  className="mt-0.5 text-xs text-[#5B655E] sm:truncate"
+                  title={appt.isOverride ? appt.overrideReason ?? "Encaixe autorizado" : undefined}
+                >
                   {pro?.name ?? appt.professionalId} · {svc?.name ?? appt.serviceId}
+                  {appt.isOverride ? " · Encaixe" : ""}
                   {appt.notes ? ` · ${appt.notes}` : ""}
                 </p>
               </div>

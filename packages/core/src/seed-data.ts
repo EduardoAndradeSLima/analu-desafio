@@ -148,8 +148,14 @@ export function buildSeedData(nowMs: number = Date.now()): SeedBundle {
     }
   };
 
-  // Business days -2, -1
+  // Business days -5..-1 (covers previous and current week cleanly)
   const past: Array<[number, string, string, number, number, number, AppointmentStatus]> = [
+    [-5, "pro-camila", "svc-consulta", 1, 9, 0, "completed"],
+    [-5, "pro-rafael", "svc-consulta", 2, 10, 30, "completed"],
+    [-4, "pro-camila", "svc-avaliacao", 3, 14, 0, "completed"],
+    [-4, "pro-rafael", "svc-retorno", 4, 11, 0, "no_show"],
+    [-3, "pro-camila", "svc-consulta", 5, 9, 30, "completed"],
+    [-3, "pro-rafael", "svc-consulta", 6, 15, 0, "cancelled"],
     [-2, "pro-camila", "svc-consulta", 0, 8, 30, "completed"],
     [-2, "pro-camila", "svc-retorno", 1, 9, 30, "no_show"],
     [-2, "pro-camila", "svc-avaliacao", 2, 10, 30, "completed"],
@@ -180,7 +186,7 @@ export function buildSeedData(nowMs: number = Date.now()): SeedBundle {
   push("clinic-sp", "pro-rafael", "svc-avaliacao", 9, day0, 13, 30, "awaiting_confirmation", "Risco cirúrgico");
   push("clinic-sp", "pro-rafael", "svc-consulta", 10, day0, 15, 30, "confirmed", "Acompanhamento semestral");
 
-  // Business days +1..+4 (all strictly inside working hours and outside blocks)
+  // Business days +1..+6 (all strictly inside working hours and outside blocks; < 9 calendar days)
   const future: Array<[number, string, string, number, number, number, AppointmentStatus, string?, boolean?, string?]> = [
     [1, "pro-camila", "svc-consulta", 11, 9, 0, "awaiting_confirmation", "Consulta preventiva"],
     [1, "pro-camila", "svc-retorno", 12, 10, 0, "confirmed", "Revisão de receita"],
@@ -195,6 +201,10 @@ export function buildSeedData(nowMs: number = Date.now()): SeedBundle {
     [3, "pro-camila", "svc-retorno", 6, 11, 0, "awaiting_confirmation"],
     [4, "pro-camila", "svc-avaliacao", 7, 10, 0, "awaiting_confirmation"],
     [4, "pro-rafael", "svc-consulta", 8, 13, 30, "confirmed"],
+    [5, "pro-camila", "svc-consulta", 9, 9, 0, "confirmed", "Acompanhamento trimestral"],
+    [5, "pro-camila", "svc-retorno", 10, 14, 30, "awaiting_confirmation", "Revisão de exames"],
+    [6, "pro-camila", "svc-consulta", 11, 10, 0, "confirmed", "Consulta clínica"],
+    [6, "pro-rafael", "svc-consulta", 12, 11, 0, "awaiting_confirmation", "Check-up cardiológico"],
   ];
   for (const [off, pro, svc, pIdx, h, m, st, notes, ovr, reason] of future) {
     push("clinic-sp", pro, svc, pIdx, bd(off), h, m, st, notes, "America/Sao_Paulo", Boolean(ovr), reason);

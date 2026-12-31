@@ -123,8 +123,13 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   // Ensure Sunday column is rendered visibly
   await expect(page.getByText("Sem expediente")).toBeVisible();
 
-  // Navigate to next week so drag & drop moves a guaranteed future card onto a guaranteed open future slot (success toast!)
+  // Navigate to next week -> verify dynamic week range label updates & drag & drop moves a guaranteed future card onto a guaranteed open future slot (success toast!)
+  const rangeLabel = page.getByTestId("week-range-label");
+  const initialRange = (await rangeLabel.textContent())?.trim();
   await page.getByLabel("Próxima semana").click();
+  await expect(rangeLabel).not.toHaveText(initialRange ?? "");
+  await expect(page.getByRole("button", { name: "Hoje", exact: true })).toBeEnabled();
+  await expect(page.getByText(/Falha 15%/i)).toHaveCount(0);
   await expect(grid).toBeVisible();
   const futureCard = page.locator('[data-testid^="grid-card-"][draggable="true"]').first();
   await expect(futureCard).toBeVisible();
@@ -133,29 +138,50 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   await expect(page.getByRole("status")).toContainText(/movida com sucesso/i);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, "03-grade-dragndrop.png"), fullPage: false });
 
-  // Switch back to list and test WhatsApp live booking + human receipt + handoff 204 + Contexto
-  await page.goto("/");
-  await expect(page.getByRole("complementary", { name: "Painel do agente WhatsApp" })).toBeVisible();
-  await page.getByRole("button", { name: /Marcar \d{2}\/\d{2} 10h/ }).click();
+  // Verify Scalar interactive docs endpoint serves HTML cleanly
+  const docsResp = await page.request.get("/api/docs");
+  expect(docsResp.status()).toBe(200);
+  expect(await docsResp.text()).toContain("@scalar/api-reference");
 
-  const receiptBtn = page.getByRole("button", { name: /#AP-\d+ · Agendada/i });
+  // Verify no AI-demo jargon leaks into the visible UI
+  await expect(page.getByText(/Falha 15%|WhatsApp IA|SQLite|HTTP 204|Sugestões rápidas/i)).toHaveCount(0);
+
+  // Switch back to list and test WhatsApp live booking + human receipt + handoff
+  await page.goto("/");
+  await expect(page.getByRole("complementary", { name: "Conversa no WhatsApp" })).toBeVisible();
+  const chatInput = page.getByLabel("Mensagem do paciente");
+  const sendBtn = page.getByRole("button", { name: "Enviar mensagem" });
+
+  // Compute next free weekday >= 9 days ahead
+  const freeDateLabel = await page.evaluate(() => {
+    const now = new Date();
+    for (let i = 9; i <= 18; i += 1) {
+      const d = new Date(now.getTime() + i * 86_400_000);
+      const dow = d.getUTCDay();
+      if (dow >= 1 && dow <= 5) {
+        return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+      }
+    }
+    return "11/01";
+  });
+
+  await chatInput.fill(`Quero marcar consulta com Dra. Camila Duarte no dia ${freeDateLabel} às 10h`);
+  await sendBtn.click();
+
+  const receiptBtn = page.getByRole("button", { name: /Ver na agenda/i });
   await expect(receiptBtn).toBeVisible();
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, "04-whatsapp-recibo.png"), fullPage: false });
 
   await receiptBtn.click();
   await expect(page.locator('[data-testid^="appointment-row-"]').first()).toBeVisible();
 
-  // Handoff -> HTTP 204 silence banner
-  await page.getByRole("button", { name: "Pedir humano" }).click();
-  await expect(page.getByText(/HTTP 204 · silenciado para IA/i)).toBeVisible();
-  const chatInput = page.getByLabel("Mensagem do paciente para o agente WhatsApp");
+  // Handoff -> human support banner
+  await chatInput.fill("Quero falar com uma atendente humana");
+  await sendBtn.click();
+  await expect(page.getByText("Em atendimento pela recepção")).toBeVisible();
   await chatInput.fill("Tem alguém aí?");
-  await page.getByRole("button", { name: "Enviar mensagem" }).click();
-  await expect(page.getByText(/HTTP 204 · silenciado para IA \(mensagem salva/i)).toBeVisible();
-
-  // Open Contexto tab
-  await page.getByRole("button", { name: "Contexto" }).click();
-  await expect(page.getByText(/buildContext vs naive/i)).toBeVisible();
+  await sendBtn.click();
+  await expect(page.getByText("Mensagem encaminhada para a recepção.")).toBeVisible();
 
   // Mobile 375px check with zero horizontal overflow & centered active day
   await page.setViewportSize({ width: 375, height: 812 });

@@ -1,21 +1,34 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Globe, MessageSquare, ZapOff } from "lucide-react";
+import { ChevronLeft, ChevronRight, Globe, MessageSquare } from "lucide-react";
 import { getTimeZoneLabel, type Clinic } from "@analu/core/browser";
 
 interface AgendaHeaderProps {
   clinic: Clinic;
   clinics: Clinic[];
+  weekDays: string[];
+  selectedDay: string;
+  todayYmd: string;
   useLocalTz: boolean;
   browserTz: string;
-  simulateFail: boolean;
   panelOpen: boolean;
   onShiftWeek: (deltaDays: number) => void;
   onGoToday: () => void;
   onClinicChange: (clinicId: string) => void;
   onToggleTz: () => void;
-  onToggleSimulateFail: () => void;
   onTogglePanel: () => void;
+}
+
+const MONTHS_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+function formatDayMonth(ymd: string): string {
+  const [, m, d] = ymd.split("-").map(Number);
+  return `${String(d).padStart(2, "0")} ${MONTHS_PT[(m ?? 1) - 1] ?? ""}`;
+}
+
+function formatWeekRange(weekDays: string[]): string {
+  if (weekDays.length < 7) return "";
+  return `${formatDayMonth(weekDays[0]!)} – ${formatDayMonth(weekDays[6]!)}`;
 }
 
 function shortZoneCode(tz: string): string {
@@ -29,24 +42,24 @@ function shortZoneCode(tz: string): string {
 export function AgendaHeader({
   clinic,
   clinics,
+  weekDays,
+  selectedDay,
+  todayYmd,
   useLocalTz,
   browserTz,
-  simulateFail,
   panelOpen,
   onShiftWeek,
   onGoToday,
   onClinicChange,
   onToggleTz,
-  onToggleSimulateFail,
   onTogglePanel,
 }: AgendaHeaderProps) {
+  const isTodaySelected = selectedDay === todayYmd;
+
   return (
     <header className="border-b border-[#DDD7CB] bg-[#F6F4EE]/95 px-4 py-4 sm:px-6">
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#5B655E]">
-            Recepção clínica · {clinic.city}
-          </p>
           <h1 className="font-serif text-3xl leading-none tracking-[-0.02em] text-[#16211B] sm:text-[2.15rem]">
             Clínica Analu
           </h1>
@@ -75,13 +88,12 @@ export function AgendaHeader({
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button
-              type="button"
-              onClick={onGoToday}
-              className="h-9 border-x border-[#DDD7CB] px-3 text-xs font-semibold text-[#16211B] hover:bg-[#F6F4EE]"
+            <span
+              data-testid="week-range-label"
+              className="flex h-9 items-center border-x border-[#DDD7CB] px-3 text-xs font-medium tabular-nums text-[#16211B] whitespace-nowrap"
             >
-              Hoje
-            </button>
+              {formatWeekRange(weekDays)}
+            </span>
             <button
               type="button"
               onClick={() => onShiftWeek(7)}
@@ -91,6 +103,19 @@ export function AgendaHeader({
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={onGoToday}
+            disabled={isTodaySelected}
+            className={`h-9 rounded-md border px-3 text-xs font-semibold transition-colors ${
+              isTodaySelected
+                ? "border-[#DDD7CB] bg-[#EAE5DA]/60 text-[#5B655E]"
+                : "border-[#1D6B52] bg-white text-[#1D6B52] hover:bg-[#1D6B52]/8"
+            }`}
+          >
+            Hoje
+          </button>
 
           <button
             type="button"
@@ -110,20 +135,6 @@ export function AgendaHeader({
 
           <button
             type="button"
-            onClick={onToggleSimulateFail}
-            aria-pressed={simulateFail}
-            className={`flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-              simulateFail
-                ? "border-[#9A4D1C] bg-[#9A4D1C]/12 text-[#844118]"
-                : "border-[#DDD7CB] bg-white text-[#5B655E] hover:bg-[#F6F4EE]"
-            }`}
-          >
-            <ZapOff className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{simulateFail ? "Falha 15%: ativa" : "Falha 15%"}</span>
-          </button>
-
-          <button
-            type="button"
             onClick={onTogglePanel}
             aria-expanded={panelOpen}
             className={`flex h-9 items-center gap-1.5 rounded-md border px-3 text-xs font-semibold transition-colors ${
@@ -133,7 +144,7 @@ export function AgendaHeader({
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>WhatsApp IA</span>
+            <span>WhatsApp</span>
           </button>
         </div>
       </div>

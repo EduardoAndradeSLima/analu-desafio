@@ -48,7 +48,7 @@ export function WeekDayStrip({
             }`}
           >
             <span
-              className={`font-mono text-[10px] uppercase tracking-wider whitespace-nowrap ${
+              className={`text-[11px] font-medium whitespace-nowrap ${
                 isSelected ? "text-[#E3F2EC]" : "text-[#5B655E]"
               }`}
             >
@@ -60,7 +60,7 @@ export function WeekDayStrip({
                 {formatShortDatePtBr(ymd)}
               </span>
               <span
-                className={`tabular-nums rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                className={`tabular-nums rounded px-1.5 py-0.5 text-[11px] font-medium ${
                   isSelected
                     ? "bg-[#124A38] text-white"
                     : count > 0

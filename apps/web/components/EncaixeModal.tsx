@@ -83,7 +83,6 @@ export function EncaixeModal({
       <form onSubmit={submit} className="w-full max-w-md rounded-xl border border-[#DDD7CB] bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[#9A4D1C]">Override auditado</p>
             <h2 id="encaixe-title" className="font-serif text-2xl text-[#16211B]">Registrar encaixe</h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar modal de encaixe" className="rounded-md p-1.5 text-[#5B655E] hover:bg-[#F6F4EE]">
@@ -95,7 +94,7 @@ export function EncaixeModal({
         ) : null}
         <div className="mt-4 space-y-3 text-xs font-medium text-[#16211B]">
           <label className="block">Paciente
-            <input ref={firstInputRef} required minLength={2} value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Nome fictício do paciente" className="mt-1 h-9 w-full rounded-md border border-[#DDD7CB] px-3 text-sm" />
+            <input ref={firstInputRef} required minLength={2} value={patientName} onChange={(e) => setPatientName(e.target.value)} placeholder="Nome completo do paciente" className="mt-1 h-9 w-full rounded-md border border-[#DDD7CB] px-3 text-sm" />
           </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="block">Profissional
@@ -117,8 +116,8 @@ export function EncaixeModal({
               <input type="time" required value={timeHm} onChange={(e) => setTimeHm(e.target.value)} className="mt-1 h-9 w-full rounded-md border border-[#DDD7CB] px-2 text-sm tabular-nums" />
             </label>
           </div>
-          <label className="block">Justificativa obrigatória (override_audit_logs)
-            <textarea required minLength={5} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Autorizado pela equipe para exame alterado" className="mt-1 w-full rounded-md border border-[#DDD7CB] p-2 text-sm" />
+          <label className="block">Motivo do encaixe
+            <textarea required minLength={5} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: Autorizado pela equipe para retorno prioritário" className="mt-1 w-full rounded-md border border-[#DDD7CB] p-2 text-sm" />
           </label>
         </div>
         <div className="mt-5 flex justify-end gap-2">

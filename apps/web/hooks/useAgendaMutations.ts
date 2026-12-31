@@ -75,10 +75,10 @@ export function useAgendaMutations({
   const handleStatusAction = useCallback(
     async (appt: AppointmentDTO, action: MenuActionId) => {
       const map: Partial<Record<MenuActionId, { status: AppointmentStatus; msg: string }>> = {
-        confirm: { status: "confirmed", msg: `Consulta #${appt.code} confirmada.` },
-        cancel: { status: "cancelled", msg: `Consulta #${appt.code} cancelada.` },
-        complete: { status: "completed", msg: `Consulta #${appt.code} marcada como realizada.` },
-        no_show: { status: "no_show", msg: `Falta registrada para #${appt.code}.` },
+        confirm: { status: "confirmed", msg: "Consulta confirmada." },
+        cancel: { status: "cancelled", msg: "Consulta cancelada." },
+        complete: { status: "completed", msg: "Consulta marcada como realizada." },
+        no_show: { status: "no_show", msg: "Falta registrada." },
       };
       const spec = map[action];
       if (!spec) return { ok: false, error: "Ação inválida." };

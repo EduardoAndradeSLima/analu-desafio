@@ -77,15 +77,15 @@ export function WeeklyCalendarGrid({
     <section aria-label="Grade semanal arrastável" className="overflow-x-auto rounded-xl border border-[#DDD7CB] bg-white">
       <div className="min-w-[860px]">
         <div className="grid grid-cols-[54px_repeat(7,1fr)] border-b border-[#DDD7CB] bg-[#F6F4EE]/60">
-          <div className="px-2 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[#5B655E]">Hora</div>
+          <div className="px-2 py-2.5 text-[11px] font-medium text-[#5B655E]">Hora</div>
           {weekDays.map((ymd) => {
             const dow = getDayOfWeekFromYmd(ymd);
             const isSunday = dow === 0;
             return (
               <div key={ymd} className={`border-l border-[#EAE5DA] px-2 py-2 ${isSunday ? "bg-[#EAE5DA]/45" : ""}`}>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-[#5B655E]">{formatWeekdayShortPtBr(dow)}</div>
+                <div className="text-[11px] font-medium text-[#5B655E]">{formatWeekdayShortPtBr(dow)}</div>
                 <div className="tabular-nums text-xs font-semibold text-[#16211B]">{formatShortDatePtBr(ymd)}</div>
-                {isSunday ? <div className="text-[9px] text-[#5B655E]">Sem expediente</div> : null}
+                {isSunday ? <div className="text-[10px] text-[#5B655E]">Sem expediente</div> : null}
               </div>
             );
           })}
@@ -94,7 +94,7 @@ export function WeeklyCalendarGrid({
         <div className="grid grid-cols-[54px_repeat(7,1fr)]">
           <div className="divide-y divide-[#EAE5DA]" style={{ height: TOTAL_HEIGHT }}>
             {HOURS.map((h) => (
-              <div key={h} style={{ height: HOUR_PX }} className="tabular-nums px-1.5 pt-1 font-mono text-[11px] text-[#5B655E]">
+              <div key={h} style={{ height: HOUR_PX }} className="tabular-nums px-1.5 pt-1 text-[11px] text-[#5B655E]">
                 {String(h).padStart(2, "0")}:00
               </div>
             ))}
@@ -129,7 +129,7 @@ export function WeeklyCalendarGrid({
                   const endLabel = formatTimeInZone(appt.endsAtMs, displayTimeZone);
                   const svcName = svcMap.get(appt.serviceId) ?? appt.serviceId;
                   const firstName = appt.patientName.split(" ")[0] ?? appt.patientName;
-                  const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · #${appt.code} · ${svcName}`;
+                  const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · ${svcName}`;
                   return (
                     <button
                       key={appt.id} type="button" draggable={canEdit} data-testid={`grid-card-${appt.code}`}
@@ -138,20 +138,17 @@ export function WeeklyCalendarGrid({
                       onDragEnd={() => { setDraggingId(null); setHoverCell(null); }}
                       onClick={() => { if (canEdit) onSelectAppointment(appt); }}
                       style={{ top, height, left: `calc(${lane * widthPct}% + 2px)`, width: `calc(${widthPct}% - 4px)` }}
-                      aria-label={`${appt.patientName}, ${startLabel}, #${appt.code}${canEdit ? ". Enter para mover." : ""}`}
-                      className={`absolute overflow-hidden rounded border px-1 py-0.5 text-left text-[10px] leading-tight transition-opacity ${STATUS_STYLES[appt.status]} ${canEdit ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing" : "opacity-65"} ${draggingId === appt.id ? "opacity-40" : ""}`}
+                      aria-label={`${appt.patientName}, ${startLabel}${canEdit ? ". Enter para mover." : ""}`}
+                      className={`absolute overflow-hidden rounded border px-1.5 py-0.5 text-left text-[10px] leading-tight transition-opacity ${STATUS_STYLES[appt.status]} ${canEdit ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing" : "opacity-65"} ${draggingId === appt.id ? "opacity-40" : ""}`}
                     >
                       {height < 28 && laneCount === 1 ? (
-                        <div className="truncate font-mono text-[9px] font-semibold">
-                          <span className="tabular-nums">{startLabel}</span> · <span className="font-sans text-[#16211B]">{firstName}</span>
+                        <div className="truncate text-[10px] font-medium">
+                          <span className="tabular-nums font-semibold">{startLabel}</span> · <span className="text-[#16211B]">{firstName}</span>
                         </div>
                       ) : (
                         <>
-                          <div className="flex items-center justify-between gap-0.5 font-mono text-[9px]">
-                            <span className="tabular-nums font-semibold">{startLabel}</span>
-                            {laneCount === 1 ? <span className="opacity-75">#{appt.code}</span> : null}
-                          </div>
-                          {height >= 28 ? <div className="truncate font-sans text-[10px] font-medium text-[#16211B]">{appt.patientName}</div> : null}
+                          <div className="tabular-nums text-[10px] font-semibold">{startLabel}</div>
+                          {height >= 28 ? <div className="truncate text-[11px] font-medium text-[#16211B]">{appt.patientName}</div> : null}
                         </>
                       )}
                     </button>

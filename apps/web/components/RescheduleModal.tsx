@@ -70,12 +70,10 @@ export function RescheduleModal({
       <div className="w-full max-w-lg rounded-xl border border-[#DDD7CB] bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[#5B655E]">
-              Remarcar #{appointment.code}
-            </p>
             <h2 id="reschedule-title" className="font-serif text-2xl text-[#16211B]">
-              {appointment.patientName}
+              Remarcar consulta
             </h2>
+            <p className="mt-0.5 text-sm text-[#5B655E]">{appointment.patientName}</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar modal de remarcação" className="rounded-md p-1.5 text-[#5B655E] hover:bg-[#F6F4EE]">
             <X className="h-4 w-4" aria-hidden="true" />
@@ -83,7 +81,7 @@ export function RescheduleModal({
         </div>
 
         <label className="mt-4 block text-xs font-semibold text-[#16211B]">
-          Nova data ({clinicTimeZone})
+          Nova data
           <input
             ref={dateInputRef} type="date" value={dateYmd}
             onChange={(e) => { setDateYmd(e.target.value); setSelectedMs(null); }}
@@ -109,7 +107,7 @@ export function RescheduleModal({
                 <button
                   key={s.startsAtMs} type="button" onClick={() => setSelectedMs(s.startsAtMs)}
                   aria-pressed={selectedMs === s.startsAtMs}
-                  className={`h-9 rounded-md border font-mono text-xs tabular-nums transition-colors ${
+                  className={`h-9 rounded-md border text-xs font-medium tabular-nums transition-colors ${
                     selectedMs === s.startsAtMs
                       ? "border-[#1D6B52] bg-[#1D6B52] text-white"
                       : "border-[#DDD7CB] bg-white text-[#16211B] hover:border-[#1D6B52]/50"

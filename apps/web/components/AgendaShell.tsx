@@ -31,12 +31,11 @@ export function AgendaShell() {
       </div>
     );
   }
-  if (!ctrl.boot) return <div className="min-h-screen bg-[#F6F4EE] px-6 py-12 text-sm text-[#5B655E]">Inicializando agenda e banco SQLite...</div>;
+  if (!ctrl.boot) return <div className="min-h-screen bg-[#F6F4EE] px-6 py-12 text-sm text-[#5B655E]">Carregando agenda...</div>;
 
   const todayYmd = getZonedParts(Date.now(), ctrl.boot.clinic.timeZone).ymd;
   const defaultPatientId = ctrl.boot.patients[0]?.id ?? "pat-01";
-  const defaultPatientName = ctrl.boot.patients[0]?.name ?? "Paciente WhatsApp";
-  const defaultProName = ctrl.boot.professionals[0]?.name ?? "médico";
+  const defaultPatientName = ctrl.boot.patients[0]?.name ?? "Paciente";
 
   const handleMenuAction = (appt: AppointmentDTO, action: MenuActionId) => {
     if (action === "reschedule") { setRescheduleTarget(appt); return; }
@@ -49,15 +48,16 @@ export function AgendaShell() {
       <AgendaHeader
         clinic={ctrl.boot.clinic}
         clinics={ctrl.boot.clinics}
+        weekDays={ctrl.weekDays}
+        selectedDay={ctrl.selectedDay}
+        todayYmd={todayYmd}
         useLocalTz={ctrl.useLocalTz}
         browserTz={ctrl.browserTz}
-        simulateFail={ctrl.simulateFail}
         panelOpen={panelOpen}
         onShiftWeek={(delta) => ctrl.updateParams({ day: addDaysToYmd(ctrl.selectedDay, delta) })}
         onGoToday={() => ctrl.updateParams({ day: todayYmd })}
         onClinicChange={(cId) => ctrl.updateParams({ clinic: cId, pro: null })}
         onToggleTz={() => ctrl.setUseLocalTz((v) => !v)}
-        onToggleSimulateFail={() => ctrl.setSimulateFail((v) => !v)}
         onTogglePanel={() => setPanelOpen((v) => !v)}
       />
 
@@ -108,16 +108,15 @@ export function AgendaShell() {
                   appt.id,
                   { startsAtMs: targetMs },
                   { startsAtMs: targetMs, endsAtMs: targetMs + (appt.endsAtMs - appt.startsAtMs) },
-                  `Consulta #${appt.code} movida com sucesso.`,
+                  "Consulta movida com sucesso.",
                 )
               }
             />
           )}
 
-          <footer className="flex flex-wrap items-center justify-between gap-2 pt-2 font-mono text-[11px] text-[#5B655E]">
-            <span>Locks atômicos SQLite em buckets de 5 min · Fuso {ctrl.boot.clinic.timeZone}</span>
+          <footer className="flex items-center justify-end pt-2 text-xs text-[#5B655E]">
             <a href="/api/docs" className="underline decoration-[#DDD7CB] underline-offset-4 hover:text-[#1D6B52]">
-              Documentação OpenAPI 3.1
+              Documentação da API
             </a>
           </footer>
         </div>
@@ -125,10 +124,8 @@ export function AgendaShell() {
         {panelOpen ? (
           <WhatsAppAgentPanel
             clinicId={ctrl.clinicId}
-            clinicTimeZone={ctrl.boot.clinic.timeZone}
             patientId={defaultPatientId}
             patientName={defaultPatientName}
-            defaultProName={defaultProName}
             open={panelOpen}
             onClose={() => setPanelOpen(false)}
             onMutation={ctrl.loadAppointments}
@@ -147,7 +144,7 @@ export function AgendaShell() {
             appt.id,
             { startsAtMs },
             { startsAtMs, endsAtMs: startsAtMs + (appt.endsAtMs - appt.startsAtMs) },
-            `Consulta #${appt.code} remarcada.`,
+            "Consulta remarcada com sucesso.",
           )
         }
       />
@@ -166,7 +163,7 @@ export function AgendaShell() {
         professionals={ctrl.boot.professionals}
         services={ctrl.boot.services}
         onClose={() => setEncaixeOpen(false)}
-        onCreated={async () => { await ctrl.loadAppointments(); ctrl.showToast("Encaixe registrado com auditoria.", "info"); }}
+        onCreated={async () => { await ctrl.loadAppointments(); ctrl.showToast("Encaixe registrado na agenda.", "info"); }}
       />
 
       <ToastNotice toast={ctrl.toast} onDismiss={() => ctrl.setToast(null)} />

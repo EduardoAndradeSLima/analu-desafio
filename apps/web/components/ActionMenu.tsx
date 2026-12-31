@@ -132,7 +132,7 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`Ações da consulta ${appointmentCode}`}
+        aria-label="Ações da consulta"
         onClick={() => { pendingEdge.current = "first"; setOpen((v) => !v); }}
         onKeyDown={onTriggerKeyDown}
         className="flex h-10 w-10 items-center justify-center rounded-md border border-[#DDD7CB] bg-white text-[#16211B] transition-colors hover:bg-[#F6F4EE]"
@@ -177,7 +177,7 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
                 >
                   <span>{action.label}</span>
                   {!action.enabled ? (
-                    <span className="font-mono text-[10px] text-[#5B655E]/80">{action.reasonIfDisabled}</span>
+                    <span className="text-xs text-[#5B655E]/80">{action.reasonIfDisabled}</span>
                   ) : null}
                 </button>
               ))}

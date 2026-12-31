@@ -41,8 +41,8 @@ export function FilterBar({
             type="search"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Buscar paciente ou #AP-xxx"
-            aria-label="Buscar paciente ou código"
+            placeholder="Buscar paciente..."
+            aria-label="Buscar paciente"
             className="h-9 w-full rounded-md border border-[#DDD7CB] bg-white pl-8 pr-3 text-sm text-[#16211B] placeholder:text-[#5B655E]/70"
           />
         </div>

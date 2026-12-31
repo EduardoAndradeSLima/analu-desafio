@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addDaysToYmd, formatShortDatePtBr, getDayOfWeekFromYmd, getZonedParts, type TurnMutationReceipt } from "@analu/core/browser";
-import { ContextDiffView } from "./ContextDiffView";
+import type { TurnMutationReceipt } from "@analu/core/browser";
 import { WhatsAppComposer } from "./WhatsAppComposer";
 import { WhatsAppHeader } from "./WhatsAppHeader";
 import { WhatsAppMessageList } from "./WhatsAppMessageList";
@@ -10,10 +9,8 @@ import type { ChatBubble } from "@/lib/ui-types";
 
 interface WhatsAppAgentPanelProps {
   clinicId: string;
-  clinicTimeZone: string;
   patientId: string;
   patientName: string;
-  defaultProName: string;
   open: boolean;
   onClose: () => void;
   onMutation: () => Promise<void>;
@@ -23,14 +20,13 @@ interface WhatsAppAgentPanelProps {
 const WELCOME: ChatBubble = {
   id: "welcome",
   role: "assistant",
-  content: "Atendimento WhatsApp conectado ao banco SQLite real. Você pode listar horários, marcar consulta, remarcar, cancelar ou pedir atendimento humano.",
+  content: "Olá! Sou a assistente da Clínica Analu. Posso consultar horários, marcar, remarcar ou cancelar sua consulta.",
   createdAtMs: 0,
 };
 
 export function WhatsAppAgentPanel({
-  clinicId, clinicTimeZone, patientId, patientName, defaultProName, open, onClose, onMutation, onReceiptClick,
+  clinicId, patientId, patientName, open, onClose, onMutation, onReceiptClick,
 }: WhatsAppAgentPanelProps) {
-  const [tab, setTab] = useState<"chat" | "context">("chat");
   const [convId, setConvId] = useState<string | null>(null);
   const [status, setStatus] = useState<"active" | "handoff_human">("active");
   const [messages, setMessages] = useState<ChatBubble[]>([WELCOME]);
@@ -62,7 +58,7 @@ export function WhatsAppAgentPanel({
 
   useEffect(() => {
     if (open && !convId) {
-      ensureConversation().catch(() => setErrorMsg("Falha ao conectar com o agente WhatsApp."));
+      ensureConversation().catch(() => setErrorMsg("Falha ao conectar com o atendimento."));
     }
   }, [open, convId, ensureConversation]);
 
@@ -72,17 +68,8 @@ export function WhatsAppAgentPanel({
 
   if (!open) return null;
 
-  const todayYmd = getZonedParts(Date.now(), clinicTimeZone).ymd;
-  let sampleYmd = addDaysToYmd(todayYmd, 9);
-  for (let i = 9; i <= 18; i += 1) {
-    const candidate = addDaysToYmd(todayYmd, i);
-    const dow = getDayOfWeekFromYmd(candidate);
-    if (dow >= 1 && dow <= 5) { sampleYmd = candidate; break; }
-  }
-  const sampleDateLabel = formatShortDatePtBr(sampleYmd);
-
-  const sendMessage = async (textOverride?: string) => {
-    const text = (textOverride ?? input).trim();
+  const sendMessage = async () => {
+    const text = input.trim();
     if (!text || sending) return;
     setInput(""); setErrorMsg(null); setSending(true);
     try {
@@ -95,7 +82,7 @@ export function WhatsAppAgentPanel({
       });
       if (res.status === 204) {
         setStatus("handoff_human");
-        setMessages((cur) => [...cur, { id: `s-${Date.now()}`, role: "system", content: "HTTP 204 · silenciado para IA (mensagem salva para a recepção humana).", httpStatus: 204, createdAtMs: Date.now() }]);
+        setMessages((cur) => [...cur, { id: `s-${Date.now()}`, role: "system", content: "Mensagem encaminhada para a recepção.", httpStatus: 204, createdAtMs: Date.now() }]);
         return;
       }
       if (!res.ok) {
@@ -103,9 +90,9 @@ export function WhatsAppAgentPanel({
         setErrorMsg(err.message ?? "Erro ao processar mensagem.");
         return;
       }
-      const data = (await res.json()) as { reply: string; conversationStatus: "active" | "handoff_human"; toolsCalled: string[]; receipts: TurnMutationReceipt[] };
+      const data = (await res.json()) as { reply: string; conversationStatus: "active" | "handoff_human"; receipts: TurnMutationReceipt[] };
       setStatus(data.conversationStatus);
-      setMessages((cur) => [...cur, { id: `a-${Date.now()}`, role: "assistant", content: data.reply, toolsCalled: data.toolsCalled, receipts: data.receipts, httpStatus: res.status, createdAtMs: Date.now() }]);
+      setMessages((cur) => [...cur, { id: `a-${Date.now()}`, role: "assistant", content: data.reply, receipts: data.receipts, httpStatus: res.status, createdAtMs: Date.now() }]);
       if (data.receipts.some((r) => r.ok && r.action !== "QUERY" && r.action !== "HANDOFF")) await onMutation();
     } catch {
       setErrorMsg("Falha de conexão com o servidor.");
@@ -120,44 +107,34 @@ export function WhatsAppAgentPanel({
       const res = await fetch(`/api/conversations/${convId}/return-to-ai`, { method: "POST" });
       if (!res.ok) throw new Error();
       setStatus("active");
-      setMessages((cur) => [...cur, { id: `ret-${Date.now()}`, role: "system", content: "Conversa devolvida para a IA.", createdAtMs: Date.now() }]);
+      setMessages((cur) => [...cur, { id: `ret-${Date.now()}`, role: "system", content: "Atendimento automático retomado.", createdAtMs: Date.now() }]);
     } catch {
-      setErrorMsg("Não foi possível devolver a conversa para a IA.");
+      setErrorMsg("Não foi possível retomar o atendimento automático.");
     }
   };
 
   return (
     <aside
-      aria-label="Painel do agente WhatsApp"
+      aria-label="Conversa no WhatsApp"
       className="flex min-h-[440px] flex-col overflow-hidden rounded-xl border border-[#DDD7CB] bg-white lg:sticky lg:top-4 lg:h-[calc(100vh-88px)] lg:min-h-[520px]"
     >
-      <WhatsAppHeader status={status} tab={tab} patientName={patientName} onTabChange={setTab} onClose={onClose} onReturnToAi={() => void handleReturnToAi()} />
+      <WhatsAppHeader status={status} patientName={patientName} onClose={onClose} onReturnToAi={() => void handleReturnToAi()} />
       {errorMsg ? (
         <div role="alert" className="border-b border-[#8E3B33]/30 bg-[#FDF5F4] px-3 py-1.5 text-[11px] text-[#7A312A]">
           {errorMsg}
         </div>
       ) : null}
-      {tab === "context" ? (
-        <ContextDiffView clinicId={clinicId} conversationId={convId} />
-      ) : (
-        <>
-          <WhatsAppMessageList
-            listRef={listRef}
-            messages={messages}
-            sampleDateLabel={sampleDateLabel}
-            onReceiptClick={onReceiptClick}
-            onQuickSend={(t) => void sendMessage(t)}
-          />
-          <WhatsAppComposer
-            input={input}
-            sending={sending}
-            sampleDateLabel={sampleDateLabel}
-            defaultProName={defaultProName}
-            onInputChange={setInput}
-            onSend={(t) => void sendMessage(t)}
-          />
-        </>
-      )}
+      <WhatsAppMessageList
+        listRef={listRef}
+        messages={messages}
+        onReceiptClick={onReceiptClick}
+      />
+      <WhatsAppComposer
+        input={input}
+        sending={sending}
+        onInputChange={setInput}
+        onSend={() => void sendMessage()}
+      />
     </aside>
   );
 }

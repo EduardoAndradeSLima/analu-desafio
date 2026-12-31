@@ -33,11 +33,8 @@ export function CancelConfirmModal({ appointment, onClose, onConfirm }: CancelCo
       <div className="w-full max-w-md rounded-xl border border-[#DDD7CB] bg-white p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[#8E3B33]">
-              Cancelar consulta #{appointment.code}
-            </p>
             <h2 id="cancel-title" className="font-serif text-2xl text-[#16211B]">
-              Liberar horário de {appointment.patientName}?
+              Cancelar consulta de {appointment.patientName}?
             </h2>
           </div>
           <button type="button" onClick={onClose} aria-label="Fechar modal de cancelamento" className="rounded-md p-1.5 text-[#5B655E] hover:bg-[#F6F4EE]">
@@ -45,7 +42,7 @@ export function CancelConfirmModal({ appointment, onClose, onConfirm }: CancelCo
           </button>
         </div>
         <p className="mt-2 text-sm text-[#5B655E]">
-          Os locks de 5 minutos deste horário serão liberados imediatamente no banco de dados para novos agendamentos.
+          O horário ficará livre na agenda para outros pacientes.
         </p>
         {errorMsg ? (
           <p role="alert" className="mt-3 rounded-md border border-[#8E3B33]/35 bg-[#FDF5F4] px-3 py-2 text-xs text-[#7A312A]">
