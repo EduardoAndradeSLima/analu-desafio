@@ -76,7 +76,11 @@ export function openSqlite(preferredPath = ":memory:"): OpenSqliteResult {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   if (resolvedPath !== ":memory:") {
-    db.exec("PRAGMA journal_mode = WAL;");
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+    } catch {
+      // Fallback silencioso para ambientes serverless com filesystem restrito
+    }
     db.exec("PRAGMA synchronous = NORMAL;");
   }
 

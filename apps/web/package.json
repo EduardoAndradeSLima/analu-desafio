@@ -2,9 +2,12 @@
   "name": "@analu/web",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "next dev --port 3000",
-    "build": "next build",
+    "build": "pnpm --filter @analu/core build && pnpm --filter @analu/api build && next build",
     "start": "next start --port 3000",
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test"
