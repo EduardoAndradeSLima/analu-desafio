@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
 import { AnaluStore, DomainError, localDateTimeToUtcMs } from "../dist/index.js";
 
@@ -72,5 +75,49 @@ describe("SQLite slot lock concurrency", () => {
     }
 
     store.close();
+  });
+
+  it("serializes two independent AnaluStore instances sharing the same WAL SQLite file on disk", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "analu-wal-"));
+    const dbPath = path.join(tmpDir, "shared.sqlite");
+    const nowMs = localDateTimeToUtcMs("2026-06-15", 7, 0, "America/Sao_Paulo");
+    const slotMs = localDateTimeToUtcMs("2026-06-24", 10, 0, "America/Sao_Paulo");
+
+    const storeA = new AnaluStore({ dbPath, now: () => nowMs });
+    const storeB = new AnaluStore({ dbPath, now: () => nowMs });
+
+    const settled = await Promise.allSettled([
+      Promise.resolve().then(() =>
+        storeA.createAppointment({
+          clinicId: "clinic-sp",
+          professionalId: "pro-camila",
+          serviceId: "svc-avaliacao",
+          patientId: "pat-wal-a",
+          patientName: "Paciente WAL A",
+          startsAtMs: slotMs,
+        }),
+      ),
+      Promise.resolve().then(() =>
+        storeB.createAppointment({
+          clinicId: "clinic-sp",
+          professionalId: "pro-camila",
+          serviceId: "svc-retorno",
+          patientId: "pat-wal-b",
+          patientName: "Paciente WAL B",
+          startsAtMs: slotMs + 15 * 60_000,
+        }),
+      ),
+    ]);
+
+    const ok = settled.filter((r) => r.status === "fulfilled");
+    const fail = settled.filter((r) => r.status === "rejected");
+    assert.equal(ok.length, 1);
+    assert.equal(fail.length, 1);
+    assert.ok(fail[0]!.reason instanceof DomainError);
+    assert.equal(fail[0]!.reason.code, "SLOT_CONFLICT");
+
+    storeA.close();
+    storeB.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });

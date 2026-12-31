@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS appointments (
       'no_show'
     )
   ),
+  notes             text,
   is_override       boolean NOT NULL DEFAULT false,
   override_reason   text,
   created_at        timestamptz NOT NULL DEFAULT now(),

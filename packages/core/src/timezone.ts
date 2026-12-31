@@ -132,13 +132,24 @@ export function getDayOfWeekFromYmd(ymd: string): number {
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
 
+export function isSpringForwardGap(
+  ymd: string,
+  hour: number,
+  minute: number,
+  timeZone: string,
+): boolean {
+  const utcMs = localDateTimeToUtcMs(ymd, hour, minute, timeZone);
+  const resolved = getZonedParts(utcMs, timeZone);
+  return resolved.ymd !== ymd || resolved.hour !== hour || resolved.minute !== minute;
+}
+
 export function formatShortDatePtBr(ymd: string): string {
   const { month, day } = parseYmd(ymd);
   return `${pad2(day)}/${pad2(month)}`;
 }
 
 export function formatWeekdayShortPtBr(dayOfWeek: number): string {
-  const labels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sab"];
+  const labels = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
   return labels[dayOfWeek] ?? "Dom";
 }
 
@@ -146,11 +157,11 @@ export function formatWeekdayFullPtBr(dayOfWeek: number): string {
   const labels = [
     "domingo",
     "segunda-feira",
-    "terca-feira",
+    "terça-feira",
     "quarta-feira",
     "quinta-feira",
     "sexta-feira",
-    "sabado",
+    "sábado",
   ];
   return labels[dayOfWeek] ?? "domingo";
 }

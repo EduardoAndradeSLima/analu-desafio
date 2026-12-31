@@ -5,4 +5,4 @@ export * from "./availability.js";
 export * from "./menu-rules.js";
 export * from "./seed-data.js";
 export * from "./sqlite-driver.js";
-export * from "./store.js";
+export * from "./store/index.js";

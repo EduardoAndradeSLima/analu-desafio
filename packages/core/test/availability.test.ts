@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   AnaluStore,
+  DomainError,
+  buildSeedData,
   explainSlot,
   formatTimeInZone,
   generateFictionalCpf,
+  isSpringForwardGap,
   isValidCpf,
   listAvailableSlots,
   localDateTimeToUtcMs,
@@ -154,7 +157,43 @@ describe("availability & timezone rules", () => {
       }).available,
       true,
     );
+    // Reject invalid status transition on cancelled appointment (422 INVALID_TRANSITION)
+    assert.throws(
+      () => store.updateAppointment(created.id, { status: "confirmed" }),
+      (err: unknown) => err instanceof DomainError && err.code === "INVALID_TRANSITION" && err.status === 422,
+    );
     store.close();
+  });
+
+  it("detects DST spring-forward gap in America/New_York and validates 100% of non-override seed data", () => {
+    // 2026-03-08 02:30 does not exist in America/New_York (jumps 02:00 -> 03:00)
+    assert.equal(isSpringForwardGap("2026-03-08", 2, 30, "America/New_York"), true);
+    assert.equal(isSpringForwardGap("2026-03-08", 3, 30, "America/New_York"), false);
+
+    // Every non-override seeded appointment must pass working hours, blocks, and non-overlap rules
+    const dec31 = localDateTimeToUtcMs("2026-12-31", 12, 0, "America/Sao_Paulo");
+    const bundle = buildSeedData(dec31);
+    for (const appt of bundle.appointments) {
+      if (appt.isOverride) continue;
+      const clinic = bundle.clinics.find((c) => c.id === appt.clinicId)!;
+      const pro = bundle.professionals.find((p) => p.id === appt.professionalId)!;
+      const svc = bundle.services.find((s) => s.id === appt.serviceId)!;
+      const check = explainSlot({
+        clinic,
+        professional: pro,
+        service: svc,
+        startsAtMs: appt.startsAtMs,
+        nowMs: appt.startsAtMs - 86_400_000, // ignore past-time so we strictly test schedule rules
+        blocks: bundle.blocks.filter((b) => b.clinicId === clinic.id),
+        appointments: bundle.appointments.filter((a) => a.clinicId === clinic.id && !a.isOverride),
+        ignoreAppointmentId: appt.id,
+      });
+      assert.equal(
+        check.available,
+        true,
+        `Seed invalido para ${appt.code}: ${JSON.stringify(check.violations)}`,
+      );
+    }
   });
 
   it("handles 15/30/60 min durations accurately in slot listing", () => {

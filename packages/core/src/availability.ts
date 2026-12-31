@@ -16,7 +16,6 @@ import type {
 
 const ACTIVE_OCCUPYING_STATUSES = new Set(["awaiting_confirmation", "confirmed"]);
 const MINUTE_MS = 60_000;
-const DAY_MS = 86_400_000;
 
 export function rangesOverlap(
   aStartMs: number,
@@ -57,7 +56,7 @@ export function explainSlot(input: ExplainSlotInput): SlotExplanation {
   if (service.durationMin <= 0 || !Number.isFinite(durationMs)) {
     violations.push({
       code: "INVALID_DURATION",
-      message: "Duracao do servico invalida.",
+      message: "Duração do serviço inválida.",
     });
     return { startsAtMs, endsAtMs, available: false, violations };
   }
@@ -65,23 +64,25 @@ export function explainSlot(input: ExplainSlotInput): SlotExplanation {
   if (startsAtMs <= nowMs) {
     violations.push({
       code: "PAST_TIME",
-      message: "Horario ja passou em relacao ao momento atual.",
+      message: "Horário já passou em relação ao momento atual.",
     });
   } else if (startsAtMs < nowMs + clinic.minNoticeMin * MINUTE_MS) {
     violations.push({
       code: "BEFORE_MIN_NOTICE",
-      message: `Exige antecedencia minima de ${clinic.minNoticeMin} minutos.`,
+      message: `Exige antecedência mínima de ${clinic.minNoticeMin} minutos.`,
     });
   }
 
-  if (startsAtMs > nowMs + clinic.horizonDays * DAY_MS) {
+  const todayYmd = getZonedParts(nowMs, clinic.timeZone).ymd;
+  const maxYmd = addDaysToYmd(todayYmd, clinic.horizonDays);
+  const startLocal = getZonedParts(startsAtMs, clinic.timeZone);
+  if (startLocal.ymd > maxYmd) {
     violations.push({
       code: "BEYOND_HORIZON",
-      message: `Fora do horizonte maximo de ${clinic.horizonDays} dias.`,
+      message: `Fora do horizonte máximo de ${clinic.horizonDays} dias.`,
     });
   }
 
-  const startLocal = getZonedParts(startsAtMs, clinic.timeZone);
   const endLocal = getZonedParts(endsAtMs, clinic.timeZone);
   const crossesMidnight =
     startLocal.ymd !== endLocal.ymd && endLocal.minuteOfDay > 0;
