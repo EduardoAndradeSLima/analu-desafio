@@ -100,6 +100,9 @@ export class AppointmentsRepo {
       const clinic = this.deps.getClinic(input.clinicId);
       const professional = this.deps.getProfessional(input.professionalId);
       const service = this.deps.getService(input.serviceId);
+      if (professional.clinicId !== clinic.id || service.clinicId !== clinic.id) {
+        throw new DomainError("CLINIC_MISMATCH", "Profissional e serviço devem pertencer à mesma clínica.", 422);
+      }
       const nowMs = this.deps.now();
       const explanation = explainSlot({
         clinic,
@@ -167,21 +170,35 @@ export class AppointmentsRepo {
       const current = this.get(idOrCode);
       if (!current) throw new DomainError("APPOINTMENT_NOT_FOUND", `Consulta não encontrada: ${idOrCode}`, 404);
       const nowMs = this.deps.now();
-      const nextStatus = patch.status ?? current.status;
       const nextProId = patch.professionalId ?? current.professionalId;
       const nextStartsAtMs = patch.startsAtMs ?? current.startsAtMs;
       const isReschedule = nextStartsAtMs !== current.startsAtMs || nextProId !== current.professionalId;
-      const isOverride = patch.isOverride ?? current.isOverride;
-      const overrideReason = patch.overrideReason?.trim() ?? current.overrideReason ?? "";
+      // On reschedule, never silently inherit override flag; no_show reactivates to awaiting_confirmation
+      if (isReschedule && current.status === "no_show" && patch.status === "no_show") {
+        throw new DomainError("INVALID_TRANSITION", "Não é permitido remarcar mantendo status 'não compareceu'.", 422);
+      }
+      const nextStatus: AppointmentStatus =
+        patch.status ?? (isReschedule && current.status === "no_show" ? "awaiting_confirmation" : current.status);
+      const isOverride = isReschedule ? patch.isOverride === true : (patch.isOverride ?? current.isOverride);
+      const overrideReason = isReschedule
+        ? (patch.isOverride === true ? patch.overrideReason?.trim() ?? "" : "")
+        : (patch.overrideReason?.trim() ?? current.overrideReason ?? "");
+      const clinic = this.deps.getClinic(current.clinicId);
+      const professional = this.deps.getProfessional(nextProId);
       const service = this.deps.getService(current.serviceId);
+      if (professional.clinicId !== clinic.id || service.clinicId !== clinic.id) {
+        throw new DomainError("CLINIC_MISMATCH", "Profissional e serviço devem pertencer à mesma clínica.", 422);
+      }
       const nextEndsAtMs = nextStartsAtMs + service.durationMin * 60_000;
 
-      this.assertTransitionAllowed(current, nextStatus, isReschedule, nowMs);
+      if (!(isReschedule && current.status === "no_show" && nextStatus === "awaiting_confirmation")) {
+        this.assertTransitionAllowed(current, nextStatus, isReschedule, nowMs);
+      }
 
       if (isReschedule) {
         const explanation = explainSlot({
-          clinic: this.deps.getClinic(current.clinicId),
-          professional: this.deps.getProfessional(nextProId),
+          clinic,
+          professional,
           service,
           startsAtMs: nextStartsAtMs,
           nowMs,
