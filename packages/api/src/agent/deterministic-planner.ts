@@ -162,6 +162,20 @@ export function planStepZero(params: {
   if (analysis.acts.book >= 0.7 || analysis.acts.listSlots >= 0.85) {
     return { toolCalls: [{ name: "listar_horarios", args: { dateYmd, professionalId: pro.id, serviceId: svc.id, period: analysis.entities.period ?? undefined } }] };
   }
+  // Natural explicit slot pick after listar_horarios (e.g., "quero as 10h", "pode ser 10h", "às 10h", "fico com 10:00")
+  if (state.pendingAction === "BOOK" && analysis.entities.timeHm && state.lastDateYmd) {
+    return {
+      toolCalls: [{
+        name: "marcar_consulta",
+        args: {
+          professionalId: pro.id,
+          serviceId: svc.id,
+          startsAtMs: resolveSlotUtcMs(dateYmd, analysis.entities.timeHm, clinic.timeZone),
+          beneficiaryName: beneficiaryName ?? null,
+        },
+      }],
+    };
+  }
   if (analysis.acts.greeting > 0 && analysis.entities.isVocativeOnly) {
     return { reply: `Olá! Tudo bem por aqui na ${clinic.name}. Posso consultar horários, agendar, remarcar ou cancelar consultas.` };
   }

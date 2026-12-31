@@ -92,7 +92,14 @@ export class OpenAiCompatModel implements AgentModel {
         if (!fnName || !TOOL_NAMES.includes(fnName)) {
           throw new Error(`Provedor LLM retornou tool desconhecida: ${String(fnName)}`);
         }
-        const rawArgs = tc.function?.arguments ? (JSON.parse(tc.function.arguments) as Record<string, unknown>) : {};
+        let rawArgs: Record<string, unknown> = {};
+        if (tc.function?.arguments) {
+          try {
+            rawArgs = JSON.parse(tc.function.arguments) as Record<string, unknown>;
+          } catch {
+            throw new Error(`Argumentos JSON inválidos ou truncados retornados pelo provedor LLM para a tool "${fnName}".`);
+          }
+        }
         const validated = TOOL_SCHEMAS[fnName].parse(rawArgs) as Record<string, unknown>;
         parsedCalls.push({ name: fnName, args: validated });
       }

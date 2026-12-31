@@ -299,8 +299,20 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: [`Quero marcar consulta com Dra. Helena no dia ${maoDay.label} as 9h`],
       assert: (res) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const rightTz = Boolean(res[0]?.reply?.includes("America/Manaus") && res[0]?.reply?.includes("09:00"));
+        const rightTz = Boolean(res[0]?.reply?.includes("horário de Manaus") && res[0]?.reply?.includes("09:00"));
         return { ok: Boolean(booked && rightTz), detail: res[0]?.reply ?? "" };
+      },
+    },
+    {
+      id: "S21",
+      title: "Escolha natural de slot apos listagem ('Quero as 10h') agenda corretamente",
+      patientId: "pat-eval-21",
+      turns: [`Quais horarios livres com Dr. Rafael no dia ${freeDay.label}?`, "Quero as 10h"],
+      assert: (res) => {
+        const listed = res[0]?.toolsCalled.includes("listar_horarios");
+        const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
+        const has10 = Boolean(res[1]?.reply?.includes("10:00") && res[1]?.reply?.includes("horário de Brasília"));
+        return { ok: Boolean(listed && booked && has10), detail: res[1]?.reply ?? "" };
       },
     },
   ];
@@ -327,6 +339,7 @@ export async function runScenarioSuite(store: AnaluStore, nowMs: number) {
           conversationId: conv.id,
           userText: sc.turns[i]!,
           nowMs: nowMs + i * 2_000,
+          includeBaselineStats: true,
         }),
       );
     }

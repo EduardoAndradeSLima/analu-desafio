@@ -34,6 +34,13 @@ export interface AgentModel {
   generate(input: AgentModelInput): Promise<AgentModelOutput> | AgentModelOutput;
 }
 
+export function humanizeClinicTimeZone(timeZone: string): string {
+  if (timeZone === "America/Sao_Paulo") return "horário de Brasília";
+  if (timeZone === "America/Manaus") return "horário de Manaus";
+  if (timeZone === "America/New_York") return "horário de Nova York";
+  return timeZone;
+}
+
 export class DeterministicClinicModel implements AgentModel {
   readonly name = "deterministic-clinic-v2";
 
@@ -57,7 +64,7 @@ export class DeterministicClinicModel implements AgentModel {
         if (last.ok && last.receipt?.appointmentCode && last.receipt.startsAtMs) {
           const z = getZonedParts(last.receipt.startsAtMs, clinic.timeZone);
           const depTxt = last.receipt.beneficiaryName ? ` para ${last.receipt.beneficiaryName}` : "";
-          return { reply: `Consulta marcada${depTxt}: código #${last.receipt.appointmentCode} com ${last.receipt.professionalName} em ${formatShortDatePtBr(z.ymd)} às ${z.hm} (${clinic.timeZone}).` };
+          return { reply: `Consulta marcada${depTxt}: código #${last.receipt.appointmentCode} com ${last.receipt.professionalName} em ${formatShortDatePtBr(z.ymd)} às ${z.hm} (${humanizeClinicTimeZone(clinic.timeZone)}).` };
         }
         return { reply: `Não foi possível concluir o agendamento: ${last.receipt?.message ?? "horário indisponível"}. Posso listar outros horários livres.` };
       }

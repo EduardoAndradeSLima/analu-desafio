@@ -158,6 +158,18 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
       { action: "BOOK", ok: true, appointmentCode: "AP-500", startsAtMs: nowMs, message: "Consulta #AP-500 marcada." },
     ]);
     assert.equal(codeMismatch.blockedHallucination, true);
+
+    // Second HH:mm or wrong DD/MM date must also be caught
+    const slotMs = localDateTimeToUtcMs("2026-06-22", 10, 0, "America/Sao_Paulo");
+    const secondTimeMismatch = verifyReplyAgainstReceipts("Consulta marcada #AP-500 para 22/06 às 10:00 (ou 14:30)", [
+      { action: "BOOK", ok: true, appointmentCode: "AP-500", startsAtMs: slotMs, message: "Consulta #AP-500 marcada para 22/06 às 10:00." },
+    ], "America/Sao_Paulo");
+    assert.equal(secondTimeMismatch.blockedHallucination, true);
+
+    const dateMismatch = verifyReplyAgainstReceipts("Consulta marcada #AP-500 para 23/06 às 10:00", [
+      { action: "BOOK", ok: true, appointmentCode: "AP-500", startsAtMs: slotMs, message: "Consulta #AP-500 marcada para 22/06 às 10:00." },
+    ], "America/Sao_Paulo");
+    assert.equal(dateMismatch.blockedHallucination, true);
     store.close();
   });
 });

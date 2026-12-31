@@ -72,14 +72,14 @@ async function main() {
   const estInNaive = (totalNaive / 1000) * TOKEN_PRICING.inputPer1kUsd;
   const estOut = ((outcomes.length * 60) / 1000) * TOKEN_PRICING.outputPer1kUsd;
 
-  console.log("=== EVAL AGENTE ANALU (20 CENÁRIOS) ===");
+  console.log("=== EVAL AGENTE ANALU (21 CENÁRIOS) ===");
   for (const o of outcomes) {
     console.log(`[${o.ok ? "PASS" : "FAIL"}] ${o.id} ${o.title} | opt=${o.optimizedTokens} naive=${o.naiveTokens} (${o.reductionPct >= 0 ? "-" : "+"}${Math.abs(o.reductionPct)}%) | ${o.latencyMs}ms`);
     if (!o.ok) console.log(`       Detalhe: ${o.detail}`);
   }
   console.log("---------------------------------------");
   console.log(`Resultado: ${passed}/${outcomes.length} cenários aprovados`);
-  console.log(`Escopo curto (20 cenários, JSON compacto + mesmo paciente): buildContext=${totalOpt} vs naive=${totalNaive} (${avgReduction.toFixed(1)}%)`);
+  console.log(`Escopo curto (21 cenários, JSON compacto + mesmo paciente): buildContext=${totalOpt} vs naive=${totalNaive} (${avgReduction.toFixed(1)}%)`);
   console.log(`Conversa longa (${longBench.totalMessages} msgs + pausa >24h + 4 tool dumps): buildContext=${longBench.optTokens} vs naive=${longBench.naiveTokens} (-${longBench.reductionPct.toFixed(1)}%, corte>24h=${longBench.droppedByPause} msgs, tools_comprimidas=${longBench.compressedToolMessages})`);
   console.log(`Latência média por cenário: ${avgLatency.toFixed(2)}ms`);
   console.log(`Custo estimado (input $${TOKEN_PRICING.inputPer1kUsd}/1k, output $${TOKEN_PRICING.outputPer1kUsd}/1k): opt=$${(estInOpt + estOut).toFixed(5)} vs naive=$${(estInNaive + estOut).toFixed(5)}`);

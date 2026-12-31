@@ -33,6 +33,7 @@ export interface RunAgentTurnInput {
   maxSteps?: number;
   model?: AgentModel;
   contextBudgetTokens?: number;
+  includeBaselineStats?: boolean;
 }
 
 export function resolveConfiguredModel(): AgentModel {
@@ -71,18 +72,21 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
     budget: { maxTokens: input.contextBudgetTokens ?? 1400 },
     messages: historyNow, professionals: pros, services,
   });
-  const naive = buildNaiveContext({
-    clinic, conversation: conv, appointments: patientAppts, nowMs,
-    messages: historyNow, professionals: pros, services,
-  });
+  const naive = input.includeBaselineStats
+    ? buildNaiveContext({
+        clinic, conversation: conv, appointments: patientAppts, nowMs,
+        messages: historyNow, professionals: pros, services,
+      })
+    : null;
 
-  const reductionPct = naive.estimatedTokens > 0
-    ? Number((((naive.estimatedTokens - built.estimatedTokens) / naive.estimatedTokens) * 100).toFixed(1))
+  const naiveTokens = naive?.estimatedTokens ?? 0;
+  const reductionPct = naiveTokens > 0
+    ? Number((((naiveTokens - built.estimatedTokens) / naiveTokens) * 100).toFixed(1))
     : 0;
 
   const contextStats = {
     optimizedTokens: built.estimatedTokens,
-    naiveTokens: naive.estimatedTokens,
+    naiveTokens,
     reductionPct,
     prefixTokens: built.prefixTokens,
     droppedByPause: built.droppedByPause,

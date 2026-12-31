@@ -1,6 +1,7 @@
 import {
   formatShortDatePtBr,
   formatTimeInZone,
+  getZonedParts,
   type Conversation,
   type TurnMutationReceipt,
 } from "@analu/core";
@@ -68,14 +69,29 @@ export function verifyReplyAgainstReceipts(
     }
 
     if (claim.kind === "BOOK" || claim.kind === "RESCHEDULE") {
-      const timeMatch = /\b([01]\d|2[0-3]):([0-5]\d)\b/.exec(reply);
-      if (timeMatch && matching[0]?.startsAtMs) {
-        const expectedHm = formatTimeInZone(matching[0].startsAtMs, timeZone);
-        if (timeMatch[0] !== expectedHm) {
+      const validTimes = new Set(
+        matching.filter((r) => r.startsAtMs).map((r) => formatTimeInZone(r.startsAtMs!, timeZone)),
+      );
+      const validDates = new Set(
+        matching.filter((r) => r.startsAtMs).map((r) => formatShortDatePtBr(getZonedParts(r.startsAtMs!, timeZone).ymd)),
+      );
+      // Validate ALL HH:mm occurrences against turn mutation receipts
+      for (const m of reply.matchAll(/\b([01]\d|2[0-3]):([0-5]\d)\b/g)) {
+        if (validTimes.size > 0 && !validTimes.has(m[0])) {
           return {
-            safeReply: matching[0].message,
+            safeReply: matching[0]!.message,
             blockedHallucination: true,
-            reason: `Horário citado (${timeMatch[0]}) diverge do recibo real (${expectedHm}).`,
+            reason: `Horário citado (${m[0]}) diverge dos recibos reais.`,
+          };
+        }
+      }
+      // Validate ALL DD/MM dates against turn mutation receipts
+      for (const d of reply.matchAll(/\b(\d{2}\/\d{2})\b/g)) {
+        if (validDates.size > 0 && !validDates.has(d[1]!)) {
+          return {
+            safeReply: matching[0]!.message,
+            blockedHallucination: true,
+            reason: `Data citada (${d[1]}) diverge dos recibos reais.`,
           };
         }
       }
