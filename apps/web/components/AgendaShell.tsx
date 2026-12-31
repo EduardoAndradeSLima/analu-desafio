@@ -4,6 +4,7 @@ import { useState } from "react";
 import { addDaysToYmd, getZonedParts, type MenuActionId } from "@analu/core/browser";
 import { useAgendaController } from "@/hooks/useAgendaController";
 import { AgendaHeader } from "./AgendaHeader";
+import { AppSidebar } from "./AppSidebar";
 import { CancelConfirmModal } from "./CancelConfirmModal";
 import { DayAppointmentList } from "./DayAppointmentList";
 import { EncaixeModal } from "./EncaixeModal";
@@ -17,7 +18,6 @@ import type { AppointmentDTO } from "@/lib/ui-types";
 
 export function AgendaShell() {
   const ctrl = useAgendaController();
-  const [panelOpen, setPanelOpen] = useState(true);
   const [rescheduleTarget, setRescheduleTarget] = useState<AppointmentDTO | null>(null);
   const [cancelTarget, setCancelTarget] = useState<AppointmentDTO | null>(null);
   const [encaixeOpen, setEncaixeOpen] = useState(false);
@@ -34,8 +34,6 @@ export function AgendaShell() {
   if (!ctrl.boot) return <div className="min-h-screen bg-[#F6F4EE] px-6 py-12 text-sm text-[#5B655E]">Carregando agenda...</div>;
 
   const todayYmd = getZonedParts(Date.now(), ctrl.boot.clinic.timeZone).ymd;
-  const defaultPatientId = ctrl.boot.patients[0]?.id ?? "pat-01";
-  const defaultPatientName = ctrl.boot.patients[0]?.name ?? "Paciente";
 
   const handleMenuAction = (appt: AppointmentDTO, action: MenuActionId) => {
     if (action === "reschedule") { setRescheduleTarget(appt); return; }
@@ -44,95 +42,94 @@ export function AgendaShell() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F6F4EE] text-[#16211B]">
-      <AgendaHeader
+    <div className="min-h-screen bg-[#F6F4EE] text-[#16211B] lg:flex">
+      <AppSidebar
         clinic={ctrl.boot.clinic}
         clinics={ctrl.boot.clinics}
-        weekDays={ctrl.weekDays}
-        selectedDay={ctrl.selectedDay}
-        todayYmd={todayYmd}
-        useLocalTz={ctrl.useLocalTz}
-        browserTz={ctrl.browserTz}
-        panelOpen={panelOpen}
-        onShiftWeek={(delta) => ctrl.updateParams({ day: addDaysToYmd(ctrl.selectedDay, delta) })}
-        onGoToday={() => ctrl.updateParams({ day: todayYmd })}
+        activeSection={ctrl.activeSection}
+        onSelectSection={(section) => ctrl.updateParams({ section: section === "agenda" ? null : "whatsapp" })}
         onClinicChange={(cId) => ctrl.updateParams({ clinic: cId, pro: null })}
-        onToggleTz={() => ctrl.setUseLocalTz((v) => !v)}
-        onTogglePanel={() => setPanelOpen((v) => !v)}
       />
 
-      <main className="mx-auto grid max-w-[1600px] grid-cols-1 gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-        <div className={`min-w-0 space-y-4 ${panelOpen ? "" : "lg:col-span-2"}`}>
-          <WeekDayStrip
+      <div className="min-w-0 flex-1">
+        <div className={ctrl.activeSection === "agenda" ? "block" : "hidden"}>
+          <AgendaHeader
             weekDays={ctrl.weekDays}
             selectedDay={ctrl.selectedDay}
-            dayCounts={ctrl.dayCounts}
             todayYmd={todayYmd}
-            onSelectDay={(ymd) => ctrl.updateParams({ day: ymd })}
+            onShiftWeek={(delta) => ctrl.updateParams({ day: addDaysToYmd(ctrl.selectedDay, delta) })}
+            onGoToday={() => ctrl.updateParams({ day: todayYmd })}
           />
 
-          <FilterBar
-            professionals={ctrl.boot.professionals}
-            selectedPro={ctrl.selectedPro}
-            selectedStatus={ctrl.selectedStatus}
-            searchQuery={ctrl.searchQuery}
-            viewMode={ctrl.viewMode}
-            onProChange={(pro) => ctrl.updateParams({ pro })}
-            onStatusChange={(status) => ctrl.updateParams({ status })}
-            onSearchChange={(q) => ctrl.updateParams({ q: q || null })}
-            onViewChange={(view) => ctrl.updateParams({ view })}
-            onOpenEncaixe={() => setEncaixeOpen(true)}
-          />
-
-          {ctrl.viewMode === "list" ? (
-            <DayAppointmentList
-              appointments={ctrl.dayAppointments}
-              professionals={ctrl.boot.professionals}
-              services={ctrl.boot.services}
-              clinicTimeZone={ctrl.boot.clinic.timeZone}
-              displayTimeZone={ctrl.displayTimeZone}
-              highlightId={ctrl.highlightId}
-              loading={ctrl.loading}
-              onAction={handleMenuAction}
-            />
-          ) : (
-            <WeeklyCalendarGrid
+          <main className="mx-auto max-w-[1440px] space-y-4 px-4 py-5 sm:px-6">
+            <WeekDayStrip
               weekDays={ctrl.weekDays}
-              appointments={ctrl.appointments}
-              services={ctrl.boot.services}
-              clinicTimeZone={ctrl.boot.clinic.timeZone}
-              displayTimeZone={ctrl.displayTimeZone}
-              onSelectAppointment={(appt) => setRescheduleTarget(appt)}
-              onMoveAppointment={(appt, targetMs) =>
-                void ctrl.mutateAppointment(
-                  appt.id,
-                  { startsAtMs: targetMs },
-                  { startsAtMs: targetMs, endsAtMs: targetMs + (appt.endsAtMs - appt.startsAtMs) },
-                  "Consulta movida com sucesso.",
-                )
-              }
+              selectedDay={ctrl.selectedDay}
+              dayCounts={ctrl.dayCounts}
+              todayYmd={todayYmd}
+              onSelectDay={(ymd) => ctrl.updateParams({ day: ymd })}
             />
-          )}
 
-          <footer className="flex items-center justify-end pt-2 text-xs text-[#5B655E]">
-            <a href="/api/docs" className="underline decoration-[#DDD7CB] underline-offset-4 hover:text-[#1D6B52]">
-              Documentação da API
-            </a>
-          </footer>
+            <FilterBar
+              professionals={ctrl.boot.professionals}
+              selectedPro={ctrl.selectedPro}
+              selectedStatus={ctrl.selectedStatus}
+              searchQuery={ctrl.searchQuery}
+              viewMode={ctrl.viewMode}
+              onProChange={(pro) => ctrl.updateParams({ pro })}
+              onStatusChange={(status) => ctrl.updateParams({ status })}
+              onSearchChange={(q) => ctrl.updateParams({ q: q || null })}
+              onViewChange={(view) => ctrl.updateParams({ view })}
+              onOpenEncaixe={() => setEncaixeOpen(true)}
+            />
+
+            {ctrl.viewMode === "list" ? (
+              <DayAppointmentList
+                appointments={ctrl.dayAppointments}
+                professionals={ctrl.boot.professionals}
+                services={ctrl.boot.services}
+                clinicTimeZone={ctrl.boot.clinic.timeZone}
+                displayTimeZone={ctrl.displayTimeZone}
+                highlightId={ctrl.highlightId}
+                loading={ctrl.loading}
+                onAction={handleMenuAction}
+              />
+            ) : (
+              <WeeklyCalendarGrid
+                weekDays={ctrl.weekDays}
+                appointments={ctrl.appointments}
+                services={ctrl.boot.services}
+                clinicTimeZone={ctrl.boot.clinic.timeZone}
+                displayTimeZone={ctrl.displayTimeZone}
+                onSelectAppointment={(appt) => setRescheduleTarget(appt)}
+                onMoveAppointment={(appt, targetMs) =>
+                  void ctrl.mutateAppointment(
+                    appt.id,
+                    { startsAtMs: targetMs },
+                    { startsAtMs: targetMs, endsAtMs: targetMs + (appt.endsAtMs - appt.startsAtMs) },
+                    "Consulta movida com sucesso.",
+                  )
+                }
+              />
+            )}
+
+            <footer className="flex items-center justify-end pt-2 text-xs text-[#5B655E] lg:hidden">
+              <a href="/api/docs" className="underline decoration-[#DDD7CB] underline-offset-4 hover:text-[#1D6B52]">
+                Documentação da API
+              </a>
+            </footer>
+          </main>
         </div>
 
-        {panelOpen ? (
+        <div className={ctrl.activeSection === "whatsapp" ? "p-4 sm:p-6" : "hidden"}>
           <WhatsAppAgentPanel
             clinicId={ctrl.clinicId}
-            patientId={defaultPatientId}
-            patientName={defaultPatientName}
-            open={panelOpen}
-            onClose={() => setPanelOpen(false)}
+            patients={ctrl.boot.patients}
             onMutation={ctrl.loadAppointments}
             onReceiptClick={(r) => { if (r.appointmentId) ctrl.focusAppointment(r.appointmentId, r.startsAtMs); }}
           />
-        ) : null}
-      </main>
+        </div>
+      </div>
 
       <RescheduleModal
         appointment={rescheduleTarget}

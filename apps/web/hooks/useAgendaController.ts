@@ -30,10 +30,8 @@ export function useAgendaController() {
   const [appointments, setAppointments] = useState<AppointmentDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [simulateFail, setSimulateFail] = useState(false);
-  const [useLocalTz, setUseLocalTz] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [browserTz, setBrowserTz] = useState("UTC");
 
   const clinicId = currentParams.get("clinic") || "clinic-sp";
   const clinicTz = boot?.clinic.id === clinicId ? boot.clinic.timeZone : clinicId === "clinic-mao" ? "America/Manaus" : "America/Sao_Paulo";
@@ -43,14 +41,11 @@ export function useAgendaController() {
   const selectedStatus = (currentParams.get("status") || "all") as AppointmentStatus | "all";
   const searchQuery = currentParams.get("q") || "";
   const viewMode = (currentParams.get("view") === "grid" ? "grid" : "list") as AgendaViewMode;
+  const activeSection = (currentParams.get("section") === "whatsapp" ? "whatsapp" : "agenda") as "agenda" | "whatsapp";
 
   const toastTimerRef = useRef<number | null>(null);
   const apptAbortRef = useRef<AbortController | null>(null);
   const apptReqIdRef = useRef(0);
-
-  useEffect(() => {
-    try { setBrowserTz(Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"); } catch { setBrowserTz("UTC"); }
-  }, []);
 
   const showToast = useCallback((message: string, tone: ToastState["tone"] = "ok") => {
     setToast({ message, tone });
@@ -138,13 +133,15 @@ export function useAgendaController() {
 
   const focusAppointment = useCallback((apptId: string, startsAtMs?: number) => {
     if (startsAtMs && boot) {
-      updateParams({ day: getZonedParts(startsAtMs, boot.clinic.timeZone).ymd, view: "list", pro: null, status: null, q: null });
+      updateParams({ section: null, day: getZonedParts(startsAtMs, boot.clinic.timeZone).ymd, view: "list", pro: null, status: null, q: null });
+    } else {
+      updateParams({ section: null });
     }
     setHighlightId(apptId);
     window.setTimeout(() => setHighlightId((cur) => (cur === apptId ? null : cur)), 2600);
   }, [boot, updateParams]);
 
-  const displayTimeZone = useLocalTz ? browserTz : boot?.clinic.timeZone ?? clinicTz;
+  const displayTimeZone = boot?.clinic.timeZone ?? clinicTz;
   const dayCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     if (!boot) return counts;
@@ -163,8 +160,8 @@ export function useAgendaController() {
 
   return {
     boot, bootError, loadBootstrap, clinicId, appointments, dayAppointments, dayCounts, weekDays,
-    selectedDay, selectedPro, selectedStatus, searchQuery, viewMode, loading, simulateFail, setSimulateFail,
-    useLocalTz, setUseLocalTz, browserTz, displayTimeZone, highlightId, toast, setToast, showToast,
+    selectedDay, selectedPro, selectedStatus, searchQuery, viewMode, activeSection, loading, simulateFail, setSimulateFail,
+    displayTimeZone, highlightId, toast, setToast, showToast,
     updateParams, loadAppointments, mutateAppointment, handleStatusAction, focusAppointment,
   };
 }

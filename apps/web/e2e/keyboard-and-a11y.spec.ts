@@ -107,9 +107,9 @@ test("desktop list, ActionMenu APG keyboard (enabled + all-disabled), bottom fli
   await expect(page.getByLabel("Filtrar por profissional")).toHaveValue("pro-camila");
   await expect(page.getByLabel("Filtrar por status")).toHaveValue("confirmed");
 
-  // 5. Toggle timezone button
-  await page.getByRole("button", { name: /Clínica \(/i }).click();
-  await expect(page.getByRole("button", { name: /Local \(/i })).toBeVisible();
+  // Verify timezone toggle button is gone and sidebar navigation exists
+  await expect(page.getByRole("button", { name: /Clínica \(|Local \(/i })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Navegação principal" })).toBeVisible();
 });
 
 test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + handoff 204 + mobile 375px", async ({
@@ -146,9 +146,16 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   // Verify no AI-demo jargon leaks into the visible UI
   await expect(page.getByText(/Falha 15%|WhatsApp IA|SQLite|HTTP 204|Sugestões rápidas/i)).toHaveCount(0);
 
-  // Switch back to list and test WhatsApp live booking + human receipt + handoff
+  // Open WhatsApp via sidebar and test live booking + receipt link back to Agenda + human handoff
   await page.goto("/");
-  await expect(page.getByRole("complementary", { name: "Conversa no WhatsApp" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Navegação principal" });
+  await nav.getByRole("button", { name: "WhatsApp" }).click();
+  await expect(page.getByRole("region", { name: "Conversa no WhatsApp" })).toBeVisible();
+
+  const axeWa = await new AxeBuilder({ page }).analyze();
+  const severeWa = axeWa.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  expect(severeWa, JSON.stringify(severeWa, null, 2)).toEqual([]);
+
   const chatInput = page.getByLabel("Mensagem do paciente");
   const sendBtn = page.getByRole("button", { name: "Enviar mensagem" });
 
@@ -173,9 +180,11 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, "04-whatsapp-recibo.png"), fullPage: false });
 
   await receiptBtn.click();
+  await expect(page.getByRole("heading", { name: "Agenda", exact: true })).toBeVisible();
   await expect(page.locator('[data-testid^="appointment-row-"]').first()).toBeVisible();
 
-  // Handoff -> human support banner
+  // Switch back to WhatsApp to verify state preservation + handoff banner
+  await nav.getByRole("button", { name: "WhatsApp" }).click();
   await chatInput.fill("Quero falar com uma atendente humana");
   await sendBtn.click();
   await expect(page.getByText("Em atendimento pela recepção")).toBeVisible();
