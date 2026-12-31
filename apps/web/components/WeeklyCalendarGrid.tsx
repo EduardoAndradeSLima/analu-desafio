@@ -14,6 +14,7 @@ import { STATUS_STYLES, type AppointmentDTO } from "@/lib/ui-types";
 interface WeeklyCalendarGridProps {
   weekDays: string[];
   appointments: AppointmentDTO[];
+  services: Array<{ id: string; name: string }>;
   clinicTimeZone: string;
   displayTimeZone: string;
   onMoveAppointment: (appt: AppointmentDTO, targetStartsAtMs: number) => void;
@@ -53,10 +54,11 @@ function assignLanes(dayAppts: AppointmentDTO[]) {
 }
 
 export function WeeklyCalendarGrid({
-  weekDays, appointments, clinicTimeZone, displayTimeZone, onMoveAppointment, onSelectAppointment,
+  weekDays, appointments, services, clinicTimeZone, displayTimeZone, onMoveAppointment, onSelectAppointment,
 }: WeeklyCalendarGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoverCell, setHoverCell] = useState<string | null>(null);
+  const svcMap = new Map(services.map((s) => [s.id, s.name]));
 
   const handleDrop = (dayYmd: string, hour: number, ev: React.DragEvent) => {
     ev.preventDefault();
@@ -123,21 +125,35 @@ export function WeeklyCalendarGrid({
                   const height = Math.max(24, Math.min((durMin / 60) * HOUR_PX - 2, TOTAL_HEIGHT - top));
                   const canEdit = appt.status !== "cancelled" && appt.status !== "completed";
                   const widthPct = 100 / laneCount;
+                  const startLabel = formatTimeInZone(appt.startsAtMs, displayTimeZone);
+                  const endLabel = formatTimeInZone(appt.endsAtMs, displayTimeZone);
+                  const svcName = svcMap.get(appt.serviceId) ?? appt.serviceId;
+                  const firstName = appt.patientName.split(" ")[0] ?? appt.patientName;
+                  const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · #${appt.code} · ${svcName}`;
                   return (
                     <button
                       key={appt.id} type="button" draggable={canEdit} data-testid={`grid-card-${appt.code}`}
+                      title={tooltip}
                       onDragStart={(ev) => { setDraggingId(appt.id); ev.dataTransfer.setData("text/plain", appt.id); ev.dataTransfer.effectAllowed = "move"; }}
                       onDragEnd={() => { setDraggingId(null); setHoverCell(null); }}
                       onClick={() => { if (canEdit) onSelectAppointment(appt); }}
                       style={{ top, height, left: `calc(${lane * widthPct}% + 2px)`, width: `calc(${widthPct}% - 4px)` }}
-                      aria-label={`${appt.patientName}, ${formatTimeInZone(appt.startsAtMs, displayTimeZone)}, #${appt.code}${canEdit ? ". Enter para mover." : ""}`}
+                      aria-label={`${appt.patientName}, ${startLabel}, #${appt.code}${canEdit ? ". Enter para mover." : ""}`}
                       className={`absolute overflow-hidden rounded border px-1 py-0.5 text-left text-[10px] leading-tight transition-opacity ${STATUS_STYLES[appt.status]} ${canEdit ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing" : "opacity-65"} ${draggingId === appt.id ? "opacity-40" : ""}`}
                     >
-                      <div className="flex items-center justify-between gap-0.5 font-mono text-[9px]">
-                        <span className="tabular-nums font-semibold">{formatTimeInZone(appt.startsAtMs, displayTimeZone)}</span>
-                        {laneCount === 1 ? <span className="opacity-75">#{appt.code}</span> : null}
-                      </div>
-                      {height >= 28 ? <div className="truncate font-sans text-[10px] font-medium text-[#16211B]">{appt.patientName}</div> : null}
+                      {height < 28 && laneCount === 1 ? (
+                        <div className="truncate font-mono text-[9px] font-semibold">
+                          <span className="tabular-nums">{startLabel}</span> · <span className="font-sans text-[#16211B]">{firstName}</span>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-between gap-0.5 font-mono text-[9px]">
+                            <span className="tabular-nums font-semibold">{startLabel}</span>
+                            {laneCount === 1 ? <span className="opacity-75">#{appt.code}</span> : null}
+                          </div>
+                          {height >= 28 ? <div className="truncate font-sans text-[10px] font-medium text-[#16211B]">{appt.patientName}</div> : null}
+                        </>
+                      )}
                     </button>
                   );
                 })}

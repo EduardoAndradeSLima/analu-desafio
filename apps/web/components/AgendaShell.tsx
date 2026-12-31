@@ -35,6 +35,7 @@ export function AgendaShell() {
 
   const todayYmd = getZonedParts(Date.now(), ctrl.boot.clinic.timeZone).ymd;
   const defaultPatientId = ctrl.boot.patients[0]?.id ?? "pat-01";
+  const defaultPatientName = ctrl.boot.patients[0]?.name ?? "Paciente WhatsApp";
   const defaultProName = ctrl.boot.professionals[0]?.name ?? "médico";
 
   const handleMenuAction = (appt: AppointmentDTO, action: MenuActionId) => {
@@ -98,6 +99,7 @@ export function AgendaShell() {
             <WeeklyCalendarGrid
               weekDays={ctrl.weekDays}
               appointments={ctrl.appointments}
+              services={ctrl.boot.services}
               clinicTimeZone={ctrl.boot.clinic.timeZone}
               displayTimeZone={ctrl.displayTimeZone}
               onSelectAppointment={(appt) => setRescheduleTarget(appt)}
@@ -125,6 +127,7 @@ export function AgendaShell() {
             clinicId={ctrl.clinicId}
             clinicTimeZone={ctrl.boot.clinic.timeZone}
             patientId={defaultPatientId}
+            patientName={defaultPatientName}
             defaultProName={defaultProName}
             open={panelOpen}
             onClose={() => setPanelOpen(false)}

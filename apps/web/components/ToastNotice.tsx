@@ -18,12 +18,12 @@ export function ToastNotice({ toast, onDismiss }: ToastNoticeProps) {
         ? "border-[#9A4D1C]/35 bg-[#FCF7F2] text-[#844118]"
         : "border-[#1D6B52]/35 bg-[#F2F8F5] text-[#175742]";
 
-  // Top-right anchor prevents overlapping agenda cards or bottom actions
+  // Bottom-left anchor prevents overlapping WhatsApp IA header or agenda cards
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`fixed right-4 top-20 z-50 flex max-w-sm items-center gap-3 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-md ${toneClass}`}
+      className={`fixed bottom-4 left-4 z-50 flex max-w-sm items-center gap-3 rounded-lg border px-4 py-2.5 text-xs font-medium shadow-md ${toneClass}`}
     >
       <span>{toast.message}</span>
       <button

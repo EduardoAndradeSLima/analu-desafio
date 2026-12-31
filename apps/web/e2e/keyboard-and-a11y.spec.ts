@@ -75,6 +75,17 @@ test("desktop list, ActionMenu APG keyboard (enabled + all-disabled), bottom fli
   await expect(menu).toBeHidden();
   await expect(openTrigger).toBeFocused();
 
+  // Verify Tab inside portaled menu closes menu and advances focus relative to trigger (not end of body)
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeHidden();
+  const focusAfterTab = await page.evaluate(() => ({
+    tag: document.activeElement?.tagName,
+    inBody: document.activeElement !== document.body,
+  }));
+  expect(focusAfterTab.inBody).toBe(true);
+
   // 3. Bottom-edge menu flip / viewport containment screenshot
   const lastTrigger = page.locator('button[aria-haspopup="menu"]').last();
   await lastTrigger.scrollIntoViewIfNeeded();

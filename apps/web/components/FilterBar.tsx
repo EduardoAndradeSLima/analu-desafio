@@ -51,7 +51,7 @@ export function FilterBar({
           aria-label="Filtrar por profissional"
           value={selectedPro}
           onChange={(e) => onProChange(e.target.value)}
-          className="h-9 rounded-md border border-[#DDD7CB] bg-white px-2.5 text-sm text-[#16211B]"
+          className="h-9 w-full rounded-md border border-[#DDD7CB] bg-white px-2.5 text-sm text-[#16211B] sm:w-auto"
         >
           <option value="all">Todos os profissionais</option>
           {professionals.map((p) => (
@@ -65,7 +65,7 @@ export function FilterBar({
           aria-label="Filtrar por status"
           value={selectedStatus}
           onChange={(e) => onStatusChange(e.target.value)}
-          className="h-9 rounded-md border border-[#DDD7CB] bg-white px-2.5 text-sm text-[#16211B]"
+          className="h-9 w-full rounded-md border border-[#DDD7CB] bg-white px-2.5 text-sm text-[#16211B] sm:w-auto"
         >
           <option value="all">Todos os status</option>
           {(Object.keys(STATUS_LABELS) as AppointmentStatus[]).map((st) => (

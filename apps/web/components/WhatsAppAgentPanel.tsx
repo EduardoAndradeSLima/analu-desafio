@@ -12,6 +12,7 @@ interface WhatsAppAgentPanelProps {
   clinicId: string;
   clinicTimeZone: string;
   patientId: string;
+  patientName: string;
   defaultProName: string;
   open: boolean;
   onClose: () => void;
@@ -27,7 +28,7 @@ const WELCOME: ChatBubble = {
 };
 
 export function WhatsAppAgentPanel({
-  clinicId, clinicTimeZone, patientId, defaultProName, open, onClose, onMutation, onReceiptClick,
+  clinicId, clinicTimeZone, patientId, patientName, defaultProName, open, onClose, onMutation, onReceiptClick,
 }: WhatsAppAgentPanelProps) {
   const [tab, setTab] = useState<"chat" | "context">("chat");
   const [convId, setConvId] = useState<string | null>(null);
@@ -130,7 +131,7 @@ export function WhatsAppAgentPanel({
       aria-label="Painel do agente WhatsApp"
       className="flex min-h-[440px] flex-col overflow-hidden rounded-xl border border-[#DDD7CB] bg-white lg:sticky lg:top-4 lg:h-[calc(100vh-88px)] lg:min-h-[520px]"
     >
-      <WhatsAppHeader status={status} tab={tab} onTabChange={setTab} onClose={onClose} onReturnToAi={() => void handleReturnToAi()} />
+      <WhatsAppHeader status={status} tab={tab} patientName={patientName} onTabChange={setTab} onClose={onClose} onReturnToAi={() => void handleReturnToAi()} />
       {errorMsg ? (
         <div role="alert" className="border-b border-[#8E3B33]/30 bg-[#FDF5F4] px-3 py-1.5 text-[11px] text-[#7A312A]">
           {errorMsg}

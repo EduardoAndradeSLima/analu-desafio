@@ -93,10 +93,27 @@ export function ActionMenu({ appointmentCode, actions, onSelect }: ActionMenuPro
     else if (ev.key === "ArrowUp") { ev.preventDefault(); pendingEdge.current = "last"; setOpen(true); }
   };
 
+  const moveFocusRelativeToTrigger = (backward: boolean) => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const selector = 'a[href],button:not([disabled]),select:not([disabled]),input:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+    const focusables = Array.from(document.querySelectorAll<HTMLElement>(selector)).filter(
+      (el) => !menuRef.current?.contains(el) && el.offsetParent !== null,
+    );
+    const idx = focusables.indexOf(trigger);
+    const target = idx >= 0 ? focusables[backward ? idx - 1 : idx + 1] : undefined;
+    (target ?? trigger).focus();
+  };
+
   const onMenuKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closeMenu(true); return; }
-    // Allow natural Tab / Shift+Tab flow without pulling focus back to trigger
-    if (ev.key === "Tab") { closeMenu(false); return; }
+    // Trap-safe portal Tab: close menu and continue focus flow relative to trigger button
+    if (ev.key === "Tab") {
+      ev.preventDefault();
+      setOpen(false);
+      moveFocusRelativeToTrigger(ev.shiftKey);
+      return;
+    }
     const enabled = enabledIndices();
     if (enabled.length === 0) return;
     const curPos = enabled.indexOf(itemRefs.current.findIndex((el) => el === document.activeElement));

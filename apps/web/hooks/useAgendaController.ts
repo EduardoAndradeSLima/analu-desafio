@@ -73,25 +73,25 @@ export function useAgendaController() {
   const weekStartYmd = useMemo(() => getMondayOfWeek(selectedDay), [selectedDay]);
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysToYmd(weekStartYmd, i)), [weekStartYmd]);
 
-  const loadBootstrap = useCallback(async () => {
+  const loadBootstrap = useCallback(async (signal?: AbortSignal) => {
     setBootError(null);
-    const controller = new AbortController();
     try {
       const [cR, pR, sR, bR, ptR] = await Promise.all([
-        fetch(`/api/clinic?clinicId=${clinicId}`, { signal: controller.signal }),
-        fetch(`/api/professionals?clinicId=${clinicId}`, { signal: controller.signal }),
-        fetch(`/api/services?clinicId=${clinicId}`, { signal: controller.signal }),
-        fetch(`/api/blocks?clinicId=${clinicId}`, { signal: controller.signal }),
-        fetch(`/api/patients?clinicId=${clinicId}`, { signal: controller.signal }),
+        fetch(`/api/clinic?clinicId=${clinicId}`, { signal }),
+        fetch(`/api/professionals?clinicId=${clinicId}`, { signal }),
+        fetch(`/api/services?clinicId=${clinicId}`, { signal }),
+        fetch(`/api/blocks?clinicId=${clinicId}`, { signal }),
+        fetch(`/api/patients?clinicId=${clinicId}`, { signal }),
       ]);
       if (!cR.ok || !pR.ok || !sR.ok) throw new Error("Não foi possível carregar os dados da clínica.");
       const [c, p, s, b, pt] = await Promise.all([cR.json(), pR.json(), sR.json(), bR.json(), ptR.json()]);
-      setBoot({ clinic: c.clinic, clinics: c.clinics, professionals: p.professionals, services: s.services, blocks: b.blocks, patients: pt.patients });
+      if (!signal?.aborted) {
+        setBoot({ clinic: c.clinic, clinics: c.clinics, professionals: p.professionals, services: s.services, blocks: b.blocks, patients: pt.patients });
+      }
     } catch (err) {
       if ((err as { name?: string }).name === "AbortError") return;
       setBootError(err instanceof Error ? err.message : "Erro ao inicializar a agenda.");
     }
-    return () => controller.abort();
   }, [clinicId]);
 
   const loadAppointments = useCallback(async () => {
@@ -125,7 +125,11 @@ export function useAgendaController() {
     }
   }, [boot, clinicId, searchQuery, selectedPro, selectedStatus, showToast, weekDays]);
 
-  useEffect(() => { void loadBootstrap(); }, [loadBootstrap]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadBootstrap(controller.signal);
+    return () => controller.abort();
+  }, [loadBootstrap]);
   useEffect(() => { void loadAppointments(); }, [loadAppointments]);
 
   const { mutateAppointment, handleStatusAction } = useAgendaMutations({

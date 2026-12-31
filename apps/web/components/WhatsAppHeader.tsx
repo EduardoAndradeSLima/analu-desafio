@@ -5,6 +5,7 @@ import { RotateCcw, ShieldAlert, X } from "lucide-react";
 interface WhatsAppHeaderProps {
   status: "active" | "handoff_human";
   tab: "chat" | "context";
+  patientName: string;
   onTabChange: (tab: "chat" | "context") => void;
   onClose: () => void;
   onReturnToAi: () => void;
@@ -13,18 +14,22 @@ interface WhatsAppHeaderProps {
 export function WhatsAppHeader({
   status,
   tab,
+  patientName,
   onTabChange,
   onClose,
   onReturnToAi,
 }: WhatsAppHeaderProps) {
   return (
     <>
-      <div className="flex items-center justify-between border-b border-[#DDD7CB] bg-[#F6F4EE]/70 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="font-serif text-xl text-[#16211B]">WhatsApp IA</span>
-          <span className="rounded bg-[#EAE5DA] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#5B655E]">
-            {status === "handoff_human" ? "Humano" : "Ativo"}
-          </span>
+      <div className="flex items-center justify-between border-b border-[#DDD7CB] bg-[#F6F4EE]/70 px-3.5 py-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-serif text-xl leading-none text-[#16211B]">WhatsApp IA</span>
+            <span className="rounded bg-[#EAE5DA] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#5B655E]">
+              {status === "handoff_human" ? "Humano" : "Ativo"}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-[10px] text-[#5B655E]">Paciente: {patientName}</p>
         </div>
         <div className="flex items-center gap-1">
           <button

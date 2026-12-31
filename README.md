@@ -17,7 +17,7 @@ Monorepo TypeScript com regras puras de agendamento, locking atômico em SQLite,
   - `agent/guardrails.ts`: silêncio pré-modelo pós-handoff (`HTTP 204`), bloqueio pós-resposta de afirmações de mutação, códigos `#AP-xxx` ou horários divergentes sem recibo `ok:true`.
   - `agent/deterministic-planner.ts` + `agent/deterministic-model.ts`: consomem `BuiltContext` real e nunca agendam em `"ok"`/`"tá bom"` quando há 2+ horários listados sem escolha explícita.
   - `agent/openai-compat-model.ts`: adapter opcional via `fetch` nativo (sem dependências extras) compatível com OpenAI e Gemini (`/v1beta/openai/chat/completions`) via `LLM_API_KEY`, `LLM_BASE_URL` e `LLM_MODEL` com `AbortSignal.timeout(15_000)`. Quando `LLM_API_KEY` não está definida, usa `DeterministicClinicModel`; quando definida e falha, reporta erro explícito.
-  - `eval/`: 20 cenários multi-turno + benchmark de conversa longa (72 mensagens + pausa >24h + 4 dumps de tool).
+  - `eval/`: 21 cenários multi-turno + benchmark de conversa longa (72 mensagens + pausa >24h + 4 dumps de tool). `runAgentTurn` usa `includeBaselineStats?: boolean` (default `false` em runtime normal, `true` no `eval`) para evitar serializar o baseline inteiro em produção.
 - `apps/web`: Next.js 15 App Router montando a API Hono na mesma origem (`app/api/[[...route]]/route.ts`, banco persistente em `.data/analu.sqlite` com fallback `/tmp/analu.sqlite`).
   - `ActionMenu.tsx`: escrito do zero seguindo WAI-ARIA Menu Button APG (portal, flip vertical/clamp horizontal, foco apenas na transição `false -> true`, container focável quando todos os itens estão desabilitados, `Tab` seguindo ordem natural do DOM, setas/Home/End pulando `aria-disabled="true"`, `Esc` devolvendo foco ao botão `⋯`).
   - `WeeklyCalendarGrid.tsx`: 7 dias completos (`SEG` a `DOM` com domingo marcado `"Sem expediente"`), altura proporcional à duração (`15/30/60m`), respeito a `displayTimeZone`, drag & drop com rollback cirúrgico por `id` e paridade por teclado (`Enter` abre `RescheduleModal`).
@@ -25,11 +25,11 @@ Monorepo TypeScript com regras puras de agendamento, locking atômico em SQLite,
 
 ## Resultados verificados (`pnpm eval`)
 
-- **20/20 cenários aprovados** (latência média: `34.96ms`).
+- **21/21 cenários aprovados** (latência média local offline: `18,91ms`, variando `~18–80ms` conforme carga do host).
 - **Comparação honesta (JSON compacto + mesmo escopo de paciente)**:
-  - Escopo curto (20 cenários): `buildContext=7797` vs `naive=17454` (**-55,3%**).
+  - Escopo curto (21 cenários): `buildContext=8531` vs `naive=19658` (**-56,6%**).
   - Conversa longa (72 msgs + pausa >24h + 4 dumps de `listar_horarios`): `buildContext=631` vs `naive=7806` (**-91,9%**, `corte>24h=48 msgs`, `tools_comprimidas=4`).
-- **Custo estimado** (tarifa referência GPT-4o-mini / Gemini Flash: `$0.00015/1k input`, `$0.0006/1k output`): `$0.00189` vs `$0.00334`.
+- **Custo estimado** (tarifa referência GPT-4o-mini / Gemini Flash: `$0.00015/1k input`, `$0.0006/1k output`): `$0.00204` vs `$0.00370`.
 
 ## Decisões de engenharia e limites honestos
 
