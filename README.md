@@ -2,6 +2,9 @@
 
 Monorepo TypeScript com regras puras de agendamento, locking atômico em SQLite, API compatível com o contrato HTTP do `analu-bench` e painel de recepção em Next.js.
 
+- **Aplicação no ar (Front + API Hono + SQLite + Agente WhatsApp na mesma origem):** https://analu-desafio.vercel.app
+- **Documentação OpenAPI 3.1:** https://analu-desafio.vercel.app/api/docs
+
 ## Arquitetura
 
 - `packages/core`: domínio puro sem dependência de React ou HTTP (export subpath `@analu/core/browser` para uso seguro no client).
