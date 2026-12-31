@@ -41,7 +41,17 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     });
     assert.equal(failRes.status, 503);
 
-    // Context diff endpoint reports real reduction
+    // Check clinic-mismatch validation in availability
+    const badPro = await app.request(
+      "/api/availability?clinicId=clinic-sp&professionalId=pro-helena&serviceId=svc-consulta&dateYmd=2026-06-22",
+    );
+    assert.equal(badPro.status, 404);
+
+    // Check non-finite fromMs rejected with 400
+    const badFrom = await app.request("/api/appointments?fromMs=abc");
+    assert.equal(badFrom.status, 400);
+
+    // Context diff endpoint reports honest token diff
     const diffRes = await app.request("/api/eval/context-diff?clinicId=clinic-sp");
     assert.equal(diffRes.status, 200);
     const dJson = (await diffRes.json()) as { naiveTokens: number; optimizedTokens: number; reductionPct: number };
@@ -103,6 +113,14 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     const oJson = (await outcome.json()) as { status: string; silencedForAi: boolean };
     assert.equal(oJson.status, "handoff_human");
     assert.equal(oJson.silencedForAi, true);
+
+    // Unknown conversation must return 404 BEFORE claiming webhookId
+    const ghostRes = await app.request("/conversations/non-existent/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Oi", webhookId: "wh-ghost" }),
+    });
+    assert.equal(ghostRes.status, 404);
 
     // Return to AI reactivates replies
     const ret = await app.request(`/conversations/${id}/return-to-ai`, { method: "POST" });

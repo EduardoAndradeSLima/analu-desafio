@@ -111,6 +111,22 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
     const dec31 = localDateTimeToUtcMs("2026-12-31", 10, 0, "America/Sao_Paulo");
     const rolled = analyzeTurn("Quero marcar no dia 07/01 as 10h", dec31, "America/Sao_Paulo");
     assert.equal(rolled.entities.dateYmd, "2027-01-07");
+
+    // Impossible date rejected & counter noun not mistaken for time
+    const invalidDate = analyzeTurn("Quero marcar dia 31/02", nowMs, "America/Sao_Paulo");
+    assert.equal(invalidDate.entities.dateYmd, null);
+    const counter = analyzeTurn("Quero ver as 2 consultas que tenho", nowMs, "America/Sao_Paulo");
+    assert.equal(counter.entities.timeHm, null);
+
+    // Negated emergency & dynamic professional match
+    const negEmerg = analyzeTurn("Nao tenho dor no peito nem falta de ar", nowMs, "America/Sao_Paulo");
+    assert.equal(negEmerg.acts.emergency, 0);
+    const negCancel = analyzeTurn("Mudei de ideia, nao cancela", nowMs, "America/Sao_Paulo");
+    assert.equal(negCancel.acts.cancel, 0);
+    const dynPro = analyzeTurn("Marcar com Dra. Ana Clara", nowMs, "America/Sao_Paulo", [
+      { id: "pro-custom", clinicId: "clinic-sp", name: "Dra. Ana Clara", specialty: "Dermato", registryCode: "CRM 1", workingHours: [] },
+    ]);
+    assert.equal(dynPro.entities.professionalHint, "pro-custom");
   });
 
   it("blocks a hallucinated model claiming booking succeeded without TurnMutationReceipt ok:true", async () => {
@@ -134,10 +150,14 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
     });
 
     assert.equal(result.blockedHallucination, true);
-    assert.ok(result.reply?.includes("Nao conclui") || result.reply?.includes("Ainda nao"));
+    assert.ok(result.reply?.includes("Ainda não concluí"));
 
-    const directCheck = verifyReplyAgainstReceipts("Consulta confirmada para amanha!", []);
+    const directCheck = verifyReplyAgainstReceipts("Consulta confirmada para amanhã!", []);
     assert.equal(directCheck.blockedHallucination, true);
+    const codeMismatch = verifyReplyAgainstReceipts("Consulta marcada #AP-999 às 10:00", [
+      { action: "BOOK", ok: true, appointmentCode: "AP-500", startsAtMs: nowMs, message: "Consulta #AP-500 marcada." },
+    ]);
+    assert.equal(codeMismatch.blockedHallucination, true);
     store.close();
   });
 });

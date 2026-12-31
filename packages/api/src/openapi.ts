@@ -1,41 +1,163 @@
+const errorRef = { $ref: "#/components/schemas/ErrorResponse" };
+const jsonErr = (description: string) => ({
+  description,
+  content: { "application/json": { schema: errorRef } },
+});
+
+const idParam = {
+  parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+};
+
 export function buildOpenApiSpec() {
   return {
     openapi: "3.1.0",
     info: {
-      title: "Clinica Analu API",
-      version: "1.0.0",
+      title: "Clínica Analu API",
+      version: "1.1.0",
       description:
-        "API de agenda clinica com locking atomico SQLite, fuso IANA, override auditado e agente WhatsApp com contrato analu-bench.",
+        "API de agenda clínica com locking atômico SQLite (buckets de 5 min), fuso IANA, override auditado e agente WhatsApp compatível com analu-bench.",
     },
     servers: [{ url: "/" }],
+    components: {
+      schemas: {
+        ErrorResponse: {
+          type: "object",
+          required: ["error", "message"],
+          properties: {
+            error: { type: "string" },
+            message: { type: "string" },
+            violations: { type: "array", items: { type: "object" } },
+          },
+        },
+        AppointmentInput: {
+          type: "object",
+          required: ["clinicId", "professionalId", "serviceId", "patientId", "patientName", "startsAtMs"],
+          properties: {
+            clinicId: { type: "string" },
+            professionalId: { type: "string" },
+            serviceId: { type: "string" },
+            patientId: { type: "string" },
+            patientName: { type: "string" },
+            beneficiaryName: { type: "string", nullable: true },
+            startsAtMs: { type: "integer" },
+            notes: { type: "string", nullable: true },
+            isOverride: { type: "boolean" },
+            overrideReason: { type: "string", nullable: true },
+          },
+        },
+        AppointmentPatch: {
+          type: "object",
+          properties: {
+            status: { type: "string", enum: ["awaiting_confirmation", "confirmed", "cancelled", "completed", "no_show"] },
+            startsAtMs: { type: "integer" },
+            professionalId: { type: "string" },
+            notes: { type: "string", nullable: true },
+            isOverride: { type: "boolean" },
+            overrideReason: { type: "string", nullable: true },
+          },
+        },
+        MessageInput: {
+          type: "object",
+          properties: {
+            content: { type: "string" },
+            text: { type: "string" },
+            webhookId: { type: "string" },
+          },
+        },
+      },
+    },
     paths: {
-      "/api/health": { get: { summary: "Estado da API e driver SQLite" } },
-      "/api/clinic": { get: { summary: "Dados da clinica ativa e lista de unidades" } },
-      "/api/professionals": { get: { summary: "Profissionais e regras de expediente" } },
-      "/api/services": { get: { summary: "Servicos e duracoes (15/30/60 min)" } },
-      "/api/blocks": { get: { summary: "Bloqueios de dia inteiro e meio periodo" } },
-      "/api/availability": { get: { summary: "Lista horarios disponiveis reais por data" } },
+      "/api/health": { get: { summary: "Estado da API e driver SQLite", responses: { "200": { description: "OK" } } } },
+      "/api/clinic": {
+        get: {
+          summary: "Dados da clínica ativa e lista de unidades",
+          parameters: [{ name: "clinicId", in: "query", schema: { type: "string" } }],
+          responses: { "200": { description: "OK" }, "404": jsonErr("Clínica não encontrada") },
+        },
+      },
+      "/api/professionals": { get: { summary: "Profissionais e expedientes", responses: { "200": { description: "OK" } } } },
+      "/api/services": { get: { summary: "Serviços e durações (15/30/60 min)", responses: { "200": { description: "OK" } } } },
+      "/api/blocks": { get: { summary: "Bloqueios de dia inteiro e meio período", responses: { "200": { description: "OK" } } } },
+      "/api/patients": { get: { summary: "Pacientes fictícios da clínica", responses: { "200": { description: "OK" } } } },
+      "/api/override-logs": { get: { summary: "Trilha de auditoria de encaixes", responses: { "200": { description: "OK" } } } },
+      "/api/availability": {
+        get: {
+          summary: "Horários livres reais por data e profissional",
+          parameters: [
+            { name: "clinicId", in: "query", schema: { type: "string" } },
+            { name: "professionalId", in: "query", schema: { type: "string" } },
+            { name: "serviceId", in: "query", schema: { type: "string" } },
+            { name: "dateYmd", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "OK" }, "404": jsonErr("Profissional ou serviço fora da clínica") },
+        },
+      },
       "/api/appointments": {
-        get: { summary: "Lista consultas com filtros" },
-        post: { summary: "Cria consulta ou encaixe auditado (409 em conflito)" },
+        get: {
+          summary: "Lista consultas com filtros",
+          parameters: [
+            { name: "clinicId", in: "query", schema: { type: "string" } },
+            { name: "professionalId", in: "query", schema: { type: "string" } },
+            { name: "status", in: "query", schema: { type: "string" } },
+            { name: "fromMs", in: "query", schema: { type: "integer" } },
+            { name: "toMs", in: "query", schema: { type: "integer" } },
+            { name: "q", in: "query", schema: { type: "string" } },
+          ],
+          responses: { "200": { description: "OK" }, "400": jsonErr("Parâmetro inválido") },
+        },
+        post: {
+          summary: "Cria consulta ou encaixe auditado",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/AppointmentInput" } } } },
+          responses: {
+            "201": { description: "Consulta criada" },
+            "400": jsonErr("Payload inválido"),
+            "409": jsonErr("Conflito atômico de horário"),
+            "422": jsonErr("Violação de disponibilidade"),
+            "503": jsonErr("Falha simulada de rede"),
+          },
+        },
       },
       "/api/appointments/{id}": {
-        patch: { summary: "Atualiza status ou remarca consulta atomicamente" },
-        delete: { summary: "Cancela consulta e libera locks de horario" },
+        ...idParam,
+        patch: {
+          summary: "Atualiza status ou remarca atomicamente",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/AppointmentPatch" } } } },
+          responses: { "200": { description: "Atualizada" }, "404": jsonErr("Não encontrada"), "409": jsonErr("Conflito"), "422": jsonErr("Transição inválida"), "503": jsonErr("Falha simulada") },
+        },
+        delete: {
+          summary: "Cancela consulta e libera locks",
+          responses: { "200": { description: "Cancelada" }, "404": jsonErr("Não encontrada"), "422": jsonErr("Transição inválida"), "503": jsonErr("Falha simulada") },
+        },
       },
-      "/api/override-logs": { get: { summary: "Trilha de auditoria de encaixes" } },
-      "/api/eval/context-diff": {
-        get: { summary: "Comparativo real de tokens entre buildContext e naive" },
+      "/api/appointments/{id}/menu": {
+        ...idParam,
+        get: { summary: "Regras do menu de ações para a consulta", responses: { "200": { description: "OK" }, "404": jsonErr("Não encontrada") } },
       },
-      "/conversations": { post: { summary: "Cria conversa (contrato analu-bench)" } },
+      "/api/eval/context-diff": { get: { summary: "Comparativo real buildContext vs baseline compacto", responses: { "200": { description: "OK" } } } },
+      "/conversations": {
+        post: { summary: "Cria conversa (analu-bench)", responses: { "201": { description: "Criada" } } },
+        get: { summary: "Lista conversas", responses: { "200": { description: "OK" } } },
+      },
       "/conversations/{id}/messages": {
-        post: { summary: "Processa turno do paciente (HTTP 204 se silenciado pos-handoff)" },
+        ...idParam,
+        post: {
+          summary: "Processa turno (HTTP 204 se silenciado pós-handoff ou webhook duplicado)",
+          requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/MessageInput" } } } },
+          responses: { "200": { description: "Resposta com recibos" }, "204": { description: "Silenciado pós-handoff" }, "404": jsonErr("Conversa não encontrada") },
+        },
       },
       "/conversations/{id}/outcome": {
-        get: { summary: "Retorna desfecho estruturado e recibos da conversa" },
+        ...idParam,
+        get: { summary: "Desfecho estruturado e recibos da conversa", responses: { "200": { description: "OK" }, "404": jsonErr("Não encontrada") } },
       },
-      "/conversations/{id}/handoff": { post: { summary: "Transfere conversa para atendimento humano" } },
-      "/conversations/{id}/return-to-ai": { post: { summary: "Devolve conversa do humano para a IA" } },
+      "/conversations/{id}/handoff": {
+        ...idParam,
+        post: { summary: "Transfere para atendimento humano", responses: { "200": { description: "OK" }, "404": jsonErr("Não encontrada") } },
+      },
+      "/conversations/{id}/return-to-ai": {
+        ...idParam,
+        post: { summary: "Devolve conversa do humano para a IA", responses: { "200": { description: "OK" }, "404": jsonErr("Não encontrada") } },
+      },
     },
   };
 }

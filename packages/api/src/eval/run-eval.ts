@@ -1,12 +1,66 @@
 import { AnaluStore, localDateTimeToUtcMs } from "@analu/core";
+import { buildContext, buildNaiveContext } from "../agent/context.js";
 import { runScenarioSuite } from "./scenarios.js";
 
-const COST_PER_1K_INPUT_USD = 0.0025; // Referencia publica GPT-4o-mini/equivalente para comparativo
+// Referência pública GPT-4o-mini / Gemini Flash equiv.
+const TOKEN_PRICING = {
+  inputPer1kUsd: 0.00015,
+  outputPer1kUsd: 0.0006,
+};
+
+function runLongConversationBenchmark(store: AnaluStore, nowMs: number) {
+  const clinic = store.getClinic("clinic-sp");
+  const pros = store.getProfessionals("clinic-sp");
+  const services = store.getServices("clinic-sp");
+  const conv = store.createConversation({ id: "eval-long-72", clinicId: "clinic-sp", patientId: "pat-01" });
+
+  // 48 messages before a 36h pause + 24 messages in current active session (including verbose tool payloads)
+  for (let i = 0; i < 48; i += 1) {
+    store.addMessage({
+      conversationId: conv.id,
+      role: i % 2 === 0 ? "user" : "assistant",
+      content: `Histórico antigo #${i + 1}: dúvida sobre preparo de exame laboratorial, jejum de 8 horas e estacionamento.`,
+      createdAtMs: nowMs - 48 * 3_600_000 + i * 30_000,
+    });
+  }
+  const slots = Array.from({ length: 28 }, (_, i) => ({
+    startsAtMs: nowMs + (i + 2) * 900_000,
+    endsAtMs: nowMs + (i + 4) * 900_000,
+    label: `${String(8 + Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`,
+  }));
+  for (let i = 0; i < 24; i += 1) {
+    if (i % 6 === 3) {
+      store.addMessage({
+        conversationId: conv.id,
+        role: "tool",
+        content: "28 horários encontrados",
+        toolName: "listar_horarios",
+        toolPayload: { dateYmd: "2026-06-16", slots },
+        createdAtMs: nowMs - (24 - i) * 15_000,
+      });
+    } else {
+      store.addMessage({
+        conversationId: conv.id,
+        role: i % 2 === 0 ? "user" : "assistant",
+        content: `Sessão atual #${i + 1}: verificando disponibilidade para consulta clínica com a equipe.`,
+        createdAtMs: nowMs - (24 - i) * 15_000,
+      });
+    }
+  }
+
+  const msgs = store.getMessages(conv.id);
+  const patientAppts = store.getAppointments({ clinicId: "clinic-sp", patientId: "pat-01" });
+  const opt = buildContext({ clinic, conversation: conv, appointments: patientAppts, nowMs, budget: { maxTokens: 1400 }, messages: msgs, professionals: pros, services });
+  const naive = buildNaiveContext({ clinic, conversation: conv, appointments: patientAppts, nowMs, messages: msgs, professionals: pros, services });
+  const reductionPct = ((naive.estimatedTokens - opt.estimatedTokens) / naive.estimatedTokens) * 100;
+  return { totalMessages: msgs.length, optTokens: opt.estimatedTokens, naiveTokens: naive.estimatedTokens, reductionPct, droppedByPause: opt.droppedByPause, compressedToolMessages: opt.compressedToolMessages };
+}
 
 async function main() {
   const nowMs = localDateTimeToUtcMs("2026-06-15", 8, 0, "America/Sao_Paulo");
   const store = new AnaluStore({ dbPath: ":memory:", now: () => nowMs });
   const outcomes = await runScenarioSuite(store, nowMs);
+  const longBench = runLongConversationBenchmark(store, nowMs);
   store.close();
 
   const passed = outcomes.filter((o) => o.ok).length;
@@ -14,30 +68,23 @@ async function main() {
   const totalNaive = outcomes.reduce((s, o) => s + o.naiveTokens, 0);
   const avgReduction = totalNaive > 0 ? ((totalNaive - totalOpt) / totalNaive) * 100 : 0;
   const avgLatency = outcomes.reduce((s, o) => s + o.latencyMs, 0) / outcomes.length;
-  const estCostOptUsd = (totalOpt / 1000) * COST_PER_1K_INPUT_USD;
-  const estCostNaiveUsd = (totalNaive / 1000) * COST_PER_1K_INPUT_USD;
+  const estInOpt = (totalOpt / 1000) * TOKEN_PRICING.inputPer1kUsd;
+  const estInNaive = (totalNaive / 1000) * TOKEN_PRICING.inputPer1kUsd;
+  const estOut = ((outcomes.length * 60) / 1000) * TOKEN_PRICING.outputPer1kUsd;
 
-  console.log("=== EVAL AGENTE ANALU (20 CENARIOS) ===");
+  console.log("=== EVAL AGENTE ANALU (20 CENÁRIOS) ===");
   for (const o of outcomes) {
-    const tag = o.ok ? "PASS" : "FAIL";
-    console.log(
-      `[${tag}] ${o.id} ${o.title} | opt=${o.optimizedTokens} naive=${o.naiveTokens} (-${o.reductionPct}%) | ${o.latencyMs}ms`,
-    );
-    if (!o.ok) {
-      console.log(`       Detalhe: ${o.detail}`);
-    }
+    console.log(`[${o.ok ? "PASS" : "FAIL"}] ${o.id} ${o.title} | opt=${o.optimizedTokens} naive=${o.naiveTokens} (${o.reductionPct >= 0 ? "-" : "+"}${Math.abs(o.reductionPct)}%) | ${o.latencyMs}ms`);
+    if (!o.ok) console.log(`       Detalhe: ${o.detail}`);
   }
   console.log("---------------------------------------");
-  console.log(`Resultado: ${passed}/${outcomes.length} cenarios aprovados`);
-  console.log(`Tokens totais: buildContext=${totalOpt} vs naive=${totalNaive} (${avgReduction.toFixed(1)}% de reducao)`);
-  console.log(`Latencia media por cenario: ${avgLatency.toFixed(2)}ms`);
-  console.log(
-    `Custo estimado (20 cenarios @ $${COST_PER_1K_INPUT_USD}/1k tok): $${estCostOptUsd.toFixed(5)} vs $${estCostNaiveUsd.toFixed(5)}`,
-  );
+  console.log(`Resultado: ${passed}/${outcomes.length} cenários aprovados`);
+  console.log(`Escopo curto (20 cenários, JSON compacto + mesmo paciente): buildContext=${totalOpt} vs naive=${totalNaive} (${avgReduction.toFixed(1)}%)`);
+  console.log(`Conversa longa (${longBench.totalMessages} msgs + pausa >24h + 4 tool dumps): buildContext=${longBench.optTokens} vs naive=${longBench.naiveTokens} (-${longBench.reductionPct.toFixed(1)}%, corte>24h=${longBench.droppedByPause} msgs, tools_comprimidas=${longBench.compressedToolMessages})`);
+  console.log(`Latência média por cenário: ${avgLatency.toFixed(2)}ms`);
+  console.log(`Custo estimado (input $${TOKEN_PRICING.inputPer1kUsd}/1k, output $${TOKEN_PRICING.outputPer1kUsd}/1k): opt=$${(estInOpt + estOut).toFixed(5)} vs naive=$${(estInNaive + estOut).toFixed(5)}`);
 
-  if (passed !== outcomes.length) {
-    process.exitCode = 1;
-  }
+  if (passed !== outcomes.length || longBench.reductionPct < 60) process.exitCode = 1;
 }
 
 main().catch((err) => {

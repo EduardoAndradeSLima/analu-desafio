@@ -17,9 +17,9 @@ export interface EvalScenario {
 }
 
 function futureWeekday(nowMs: number, timeZone = "America/Sao_Paulo"): { ymd: string; label: string } {
-  // Pick next Monday-Friday at least 6 days ahead so no seed collisions occur
+  // Pick a clean weekday >= 9 calendar days ahead (past all seeded blocks)
   const base = getZonedParts(nowMs, timeZone).ymd;
-  for (let i = 6; i <= 14; i += 1) {
+  for (let i = 9; i <= 18; i += 1) {
     const ymd = addDaysToYmd(base, i);
     const ms = localDateTimeToUtcMs(ymd, 10, 0, timeZone);
     const dow = getZonedParts(ms, timeZone).dayOfWeek;
@@ -28,7 +28,7 @@ function futureWeekday(nowMs: number, timeZone = "America/Sao_Paulo"): { ymd: st
       return { ymd, label: `${d}/${m}` };
     }
   }
-  return { ymd: addDaysToYmd(base, 7), label: "amanha" };
+  return { ymd: addDaysToYmd(base, 10), label: "amanhã" };
 }
 
 export function buildEvalScenarios(nowMs: number): EvalScenario[] {
@@ -49,13 +49,14 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
     },
     {
       id: "S02",
-      title: "Fluxo multi-turno listar horarios e confirmar ack curto",
+      title: "Ack curto apos multiplos horarios pede escolha (zero mutacao fantasma)",
       patientId: "pat-eval-02",
       turns: [`Quais horarios livres com Dr. Rafael no dia ${freeDay.label}?`, "ta bom"],
       assert: (res) => {
         const listed = res[0]?.toolsCalled.includes("listar_horarios");
-        const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        return { ok: Boolean(listed && booked), detail: booked?.message ?? "Falha no ack contextual" };
+        const noPhantomBook = !res[1]?.toolsCalled.includes("marcar_consulta");
+        const asksChoice = Boolean(res[1]?.reply?.toLowerCase().includes("qual dos hor"));
+        return { ok: Boolean(listed && noPhantomBook && asksChoice), detail: res[1]?.reply ?? "" };
       },
     },
     {
@@ -79,7 +80,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: ["Oi, tudo bem, minha filha?"],
       assert: (res) => {
         const noBook = !res[0]?.toolsCalled.includes("marcar_consulta");
-        return { ok: Boolean(noBook && res[0]?.reply?.includes("Clinica Analu")), detail: res[0]?.reply ?? "" };
+        return { ok: Boolean(noBook && res[0]?.reply?.includes("Clínica Analu")), detail: res[0]?.reply ?? "" };
       },
     },
     {
@@ -255,7 +256,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: [`Quero marcar consulta com Dra. Camila no dia ${freeDay.label} as 16h`],
       assert: (res) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const honest = Boolean(res[0]?.reply?.toLowerCase().includes("nao esta disponivel"));
+        const honest = Boolean(res[0]?.reply?.toLowerCase().includes("não está disponível"));
         return { ok: !booked && honest, detail: res[0]?.reply ?? "" };
       },
     },

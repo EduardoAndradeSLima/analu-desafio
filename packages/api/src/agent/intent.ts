@@ -1,4 +1,5 @@
-import { addDaysToYmd, getDayOfWeekFromYmd, getZonedParts } from "@analu/core";
+import type { Professional } from "@analu/core";
+import { extractTimeHm, resolveRelativeDate } from "./datetime-parser.js";
 
 export interface ExtractedEntities {
   purposeClause: string | null;
@@ -56,216 +57,111 @@ export function normalizeText(raw: string): string {
 }
 
 function splitPurposeClause(normalized: string): { mainClause: string; purposeClause: string | null } {
-  const markers = [
-    " para mostrar ",
-    " para ver ",
-    " para levar ",
-    " para revisar ",
-    " para avaliar ",
-    " porque estou ",
-    " porque sinto ",
-    " motivo ",
-  ];
+  const markers = [" para mostrar ", " para ver ", " para levar ", " para revisar ", " para avaliar ", " porque estou ", " porque sinto ", " motivo "];
   for (const marker of markers) {
     const idx = normalized.indexOf(marker);
-    if (idx > 0) {
-      return {
-        mainClause: normalized.slice(0, idx).trim(),
-        purposeClause: normalized.slice(idx + 1).trim(),
-      };
-    }
+    if (idx > 0) return { mainClause: normalized.slice(0, idx).trim(), purposeClause: normalized.slice(idx + 1).trim() };
   }
   return { mainClause: normalized, purposeClause: null };
 }
 
 function extractBeneficiary(raw: string, normalized: string): { name: string | null; vocativeOnly: boolean } {
-  // Affective vocative phrases like "tudo bem, minha filha?" or "obrigado, meu filho"
   const vocativePatterns = [
     /^(oi|ola|bom dia|boa tarde|boa noite|tudo bem|obrigad[oa]|valeu)[^a-z]*(minha filha|meu filho|querid[oa]|flor|meu anjo)/i,
     /,\s*(minha filha|meu filho|querid[oa])\s*[?!.]*$/i,
   ];
   const hasBookingPrep = /\b(para|pro|pra)\s+(a\s+|o\s+)?(minha filha|meu filho|minha mae|meu pai|meu esposo|minha esposa|meu marido|dependente)/i.test(normalized);
-  if (!hasBookingPrep && vocativePatterns.some((re) => re.test(normalized))) {
-    return { name: null, vocativeOnly: true };
-  }
+  if (!hasBookingPrep && vocativePatterns.some((re) => re.test(normalized))) return { name: null, vocativeOnly: true };
 
-  const depMatch = /\b(?:para|pro|pra)\s+(?:a\s+|o\s+)?(minha filha|meu filho|minha mae|meu pai|minha esposa|meu marido|dependente)(?:\s+([a-z]+))?/i.exec(
-    raw.normalize("NFD").replace(/[\u0300-\u036f]/g, ""),
+  const asciiRaw = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const depMatch = /\b(?:para|pro|pra)\s+(?:a\s+|o\s+)?(minha filha|meu filho|minha mae|meu pai|minha esposa|meu marido|dependente)(?:\s+([a-z]+))?/i.exec(asciiRaw);
+  if (!depMatch) return { name: null, vocativeOnly: false };
+  const relation = depMatch[1]!;
+  const rawName = depMatch[2];
+  const stopWords = new Set(["amanha", "hoje", "segunda", "terca", "quarta", "quinta", "sexta", "com", "as", "na", "no", "para", "de"]);
+  if (rawName && !stopWords.has(rawName.toLowerCase())) {
+    return { name: rawName.charAt(0).toUpperCase() + rawName.slice(1).toLowerCase(), vocativeOnly: false };
+  }
+  return { name: relation.charAt(0).toUpperCase() + relation.slice(1).toLowerCase(), vocativeOnly: false };
+}
+
+function matchProfessionalDynamically(normalized: string, professionals: Professional[]): string | null {
+  for (const pro of professionals) {
+    const tokens = normalizeText(pro.name)
+      .replace(/\b(dr|dra|prof|enf)\.?\b/g, "")
+      .split(/\s+/)
+      .filter((t) => t.length >= 3);
+    if (tokens.some((tok) => new RegExp(`\\b${tok}\\b`).test(normalized))) return pro.id;
+  }
+  return null;
+}
+
+function hasNegatedCancel(normalized: string): boolean {
+  return (
+    /\bnao\b[^.!?]{0,20}\bcancel(?:ar|a)\b/.test(normalized) ||
+    /\bcancel(?:ar|a)\b\s*\?\s*nao\b/.test(normalized) ||
+    /\bmudei de ideia[^.!?]{0,20}\bnao\b/.test(normalized)
   );
-  if (depMatch) {
-    const relation = depMatch[1]!;
-    const rawName = depMatch[2];
-    const stopWords = new Set(["amanha", "hoje", "segunda", "terca", "quarta", "quinta", "sexta", "com", "as", "na", "no", "para", "de"]);
-    if (rawName && !stopWords.has(rawName.toLowerCase())) {
-      const capitalized = rawName.charAt(0).toUpperCase() + rawName.slice(1).toLowerCase();
-      return { name: capitalized, vocativeOnly: false };
-    }
-    return { name: relation.charAt(0).toUpperCase() + relation.slice(1).toLowerCase(), vocativeOnly: false };
-  }
-  return { name: null, vocativeOnly: false };
 }
 
-function resolveRelativeDate(normalized: string, nowMs: number, timeZone: string): string | null {
-  const today = getZonedParts(nowMs, timeZone).ymd;
-  if (normalized.includes("depois de amanha")) return addDaysToYmd(today, 2);
-  if (normalized.includes("amanha")) return addDaysToYmd(today, 1);
-  if (normalized.includes("hoje")) return today;
-
-  const dm = /\b(\d{1,2})\/(\d{1,2})\b/.exec(normalized);
-  if (dm) {
-    const day = Number(dm[1]);
-    const month = Number(dm[2]);
-    const nowYear = getZonedParts(nowMs, timeZone).year;
-    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
-      let ymd = `${nowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      if (ymd < today) {
-        ymd = `${nowYear + 1}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-      }
-      return ymd;
-    }
-  }
-
-  const weekdays: Array<[string, number]> = [
-    ["segunda", 1],
-    ["terca", 2],
-    ["quarta", 3],
-    ["quinta", 4],
-    ["sexta", 5],
-    ["sabado", 6],
-  ];
-  for (const [token, targetDow] of weekdays) {
-    if (new RegExp(`\\b${token}\\b`).test(normalized)) {
-      for (let i = 1; i <= 7; i += 1) {
-        const candidate = addDaysToYmd(today, i);
-        if (getDayOfWeekFromYmd(candidate) === targetDow) return candidate;
-      }
-    }
-  }
-  return null;
+function hasUnnegatedEmergency(normalized: string): boolean {
+  const match = /\b(dor no peito|dor toracica|falta de ar|desmaio|sangramento forte|samu|emergencia|urgencia|infarto|febre de 40|avc)\b/.exec(normalized);
+  if (!match) return false;
+  const before = normalized.slice(Math.max(0, match.index - 24), match.index);
+  return !/\b(nao|sem|nem|nunca|negar|negou|zero)\b/.test(before);
 }
 
-function extractTimeHm(normalized: string): string | null {
-  const colon = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(normalized);
-  if (colon) return `${colon[1]!.padStart(2, "0")}:${colon[2]}`;
-
-  const hFormat = /\b([01]?\d|2[0-3])\s*h\s*([0-5]\d)?\b/.exec(normalized);
-  if (hFormat) return `${hFormat[1]!.padStart(2, "0")}:${(hFormat[2] ?? "00").padStart(2, "0")}`;
-
-  const asNum = /\bas\s+([01]?\d|2[0-3])\b/.exec(normalized);
-  if (asNum) return `${asNum[1]!.padStart(2, "0")}:00`;
-  return null;
-}
-
-export function analyzeTurn(raw: string, nowMs: number, timeZone: string): AnalyzedTurn {
+export function analyzeTurn(
+  raw: string,
+  nowMs: number,
+  timeZone: string,
+  professionals: Professional[] = [],
+): AnalyzedTurn {
   const normalized = normalizeText(raw);
   const { mainClause, purposeClause } = splitPurposeClause(normalized);
   const dep = extractBeneficiary(raw, normalized);
   const dateYmd = resolveRelativeDate(normalized, nowMs, timeZone);
   const timeHm = extractTimeHm(normalized);
-  const period =
-    /\bmanha\b/.test(normalized) ? "morning" : /\btarde\b/.test(normalized) ? "afternoon" : null;
-
-  const professionalHint = normalized.includes("rafael")
-    ? "pro-rafael"
-    : normalized.includes("helena")
-      ? "pro-helena"
-      : normalized.includes("camila")
-        ? "pro-camila"
+  const period = /\bmanha\b/.test(normalized) ? "morning" : /\btarde\b/.test(normalized) ? "afternoon" : null;
+  const professionalHint = matchProfessionalDynamically(normalized, professionals);
+  const serviceHint = /\bretorno\b/.test(mainClause)
+    ? "retorno"
+    : /\bavaliacao|primeira consulta|check-?up|completa\b/.test(mainClause)
+      ? "avaliacao"
+      : /\bconsulta\b/.test(mainClause)
+        ? "consulta"
         : null;
-
-  const serviceHint =
-    /\bretorno\b/.test(mainClause)
-      ? "retorno"
-      : /\bavaliacao|primeira consulta|check-?up|completa\b/.test(mainClause)
-        ? "avaliacao"
-        : /\bconsulta\b/.test(mainClause)
-          ? "consulta"
-          : null;
-
   const codeMatch = /\b(ap-\d{3,6})\b/i.exec(normalized);
   const appointmentCode = codeMatch ? codeMatch[1]!.toUpperCase() : null;
-
   const hasAdversative = /\b(mas|porem|contudo|so que|na verdade)\b/.test(normalized);
-  const isAckOnly = /^(ok|ta bom|tudo bem|beleza|blz|certo|perfeito|fechado|pode ser|sim|confirmo|isso)[!. ]*$/.test(
-    normalized,
-  );
+  const isAckOnly = /^(ok|ta bom|tudo bem|beleza|blz|certo|perfeito|fechado|pode ser|sim|confirmo|isso)[!. ]*$/.test(normalized);
 
   const acts: DialogueActs = {
     greeting: /\b(oi|ola|bom dia|boa tarde|boa noite)\b/.test(mainClause) ? 0.6 : 0,
-    book: /\b(marcar|agendar|quero uma|preciso de|gostaria de|reservar|nova consulta)\b/.test(mainClause)
-      ? 0.9
-      : dep.name
-        ? 0.7
-        : 0,
-    listSlots: /\b(horario|horarios|vaga|vagas|disponivel|disponiveis|tem vaga|agenda livre|quais horarios)\b/.test(
-      mainClause,
-    )
-      ? 0.92
-      : 0,
-    listMine: /\b(minhas consultas|meu agendamento|tenho consulta|estou marcado|quais consultas|ver consulta)\b/.test(
-      normalized,
-    )
-      ? 0.95
-      : 0,
-    reschedule: /\b(remarcar|reagendar|mudar horario|trocar horario|adiar|antecipar|passar para)\b/.test(
-      mainClause,
-    )
-      ? 0.95
-      : 0,
-    cancel: /\b(cancelar|desmarcar|nao vou poder ir|tirar da agenda)\b/.test(mainClause) ? 0.96 : 0,
-    confirmAck: /\b(sim|confirmo|pode marcar|pode confirmar|pode cancelar|fechado)\b/.test(normalized) && !hasAdversative
-      ? 0.85
-      : 0,
+    book: /\b(marcar|agendar|quero uma|preciso de|gostaria de|reservar|nova consulta)\b/.test(mainClause) ? 0.9 : dep.name ? 0.7 : 0,
+    listSlots: /\b(horario|horarios|vaga|vagas|disponivel|disponiveis|tem vaga|agenda livre|quais horarios)\b/.test(mainClause) ? 0.92 : 0,
+    listMine: /\b(minhas consultas|meu agendamento|tenho consulta|estou marcado|quais consultas|ver consulta)\b/.test(normalized) ? 0.95 : 0,
+    reschedule: /\b(remarcar|reagendar|mudar horario|trocar horario|adiar|antecipar|passar para)\b/.test(mainClause) ? 0.95 : 0,
+    cancel: /\b(cancelar|desmarcar|nao vou poder ir|tirar da agenda)\b/.test(mainClause) && !hasNegatedCancel(normalized) ? 0.96 : 0,
+    confirmAck: /\b(sim|confirmo|pode marcar|pode confirmar|pode cancelar|fechado)\b/.test(normalized) && !hasAdversative ? 0.85 : 0,
     ackShort: isAckOnly ? 0.88 : 0,
     adversativeOverride: hasAdversative && (timeHm !== null || dateYmd !== null || professionalHint !== null) ? 0.98 : 0,
-    handoff: /\b(humano|atendente|pessoa|recepcao|recepcionista|falar com alguem|gerente|reclamacao)\b/.test(
-      normalized,
-    )
-      ? 0.97
-      : 0,
-    policyQuestion: /\b(convenio|valor|preco|quanto custa|endereco|onde fica|telefone|tolerancia|politica|estacionamento|aceita)\b/.test(
-      normalized,
-    )
-      ? 0.88
-      : 0,
-    emergency: /\b(dor no peito|dor toracica|falta de ar|desmaio|sangramento forte|samu|emergencia|urgencia|infarto|febre de 40|avc)\b/.test(
-      normalized,
-    )
-      ? 1.0
-      : 0,
+    handoff: /\b(humano|atendente|pessoa|recepcao|recepcionista|falar com alguem|gerente|reclamacao)\b/.test(normalized) ? 0.97 : 0,
+    policyQuestion: /\b(convenio|valor|preco|quanto custa|endereco|onde fica|telefone|tolerancia|politica|estacionamento|aceita)\b/.test(normalized) ? 0.88 : 0,
+    emergency: hasUnnegatedEmergency(normalized) ? 1.0 : 0,
     correction: /\b(ops|errei|quis dizer|nao e esse|outro horario|mudei de ideia)\b/.test(normalized) ? 0.86 : 0,
     frustration: /\b(absurdo|pessimo|irritado|demora|nao entende|cansei|ridiculo)\b/.test(normalized) ? 0.9 : 0,
   };
 
-  if (/\bcancelar\b/.test(normalized) && /\bnao\b.*\bcancelar\b/.test(normalized)) {
-    acts.cancel = 0;
-  }
-
   let primaryAct: AnalyzedTurn["primaryAct"] = "unknown";
   let bestScore = 0;
   for (const [k, score] of Object.entries(acts) as Array<[keyof DialogueActs, number]>) {
-    if (score > bestScore) {
-      bestScore = score;
-      primaryAct = k;
-    }
+    if (score > bestScore) { bestScore = score; primaryAct = k; }
   }
 
   return {
-    raw,
-    normalized,
-    mainClause,
-    entities: {
-      purposeClause,
-      beneficiaryName: dep.name,
-      isVocativeOnly: dep.vocativeOnly,
-      dateYmd,
-      timeHm,
-      period,
-      professionalHint,
-      serviceHint,
-      appointmentCode,
-    },
-    acts,
-    primaryAct,
+    raw, normalized, mainClause,
+    entities: { purposeClause, beneficiaryName: dep.name, isVocativeOnly: dep.vocativeOnly, dateYmd, timeHm, period, professionalHint, serviceHint, appointmentCode },
+    acts, primaryAct,
   };
 }
