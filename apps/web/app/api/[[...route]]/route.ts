@@ -1,3 +1,4 @@
+import path from "node:path";
 import { createApp } from "@analu/api";
 import { AnaluStore } from "@analu/core";
 
@@ -11,7 +12,9 @@ const globalForAnalu = globalThis as unknown as {
 
 function getApp() {
   if (!globalForAnalu.__analuHonoApp) {
-    const dbPath = process.env.ANALU_DB_PATH ?? ":memory:";
+    const dbPath =
+      process.env.ANALU_DB_PATH ??
+      path.join(process.cwd(), ".data", "analu.sqlite");
     const store = new AnaluStore({ dbPath });
     globalForAnalu.__analuStore = store;
     globalForAnalu.__analuHonoApp = createApp({ store });

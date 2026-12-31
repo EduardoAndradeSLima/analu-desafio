@@ -43,15 +43,23 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
   confirmed: "Confirmada",
   cancelled: "Cancelada",
   completed: "Realizada",
-  no_show: "Nao compareceu",
+  no_show: "Não compareceu",
 };
 
 export const STATUS_STYLES: Record<AppointmentStatus, string> = {
   awaiting_confirmation: "border-[#9A4D1C]/30 bg-[#9A4D1C]/10 text-[#844118]",
   confirmed: "border-[#1D6B52]/30 bg-[#1D6B52]/10 text-[#175742]",
-  cancelled: "border-[#5B655E]/30 bg-[#5B655E]/10 text-[#49524C] line-through",
+  cancelled: "border-[#5B655E]/30 bg-[#5B655E]/10 text-[#49524C]",
   completed: "border-[#16211B]/20 bg-[#EAE5DA] text-[#16211B]",
   no_show: "border-[#8E3B33]/30 bg-[#8E3B33]/10 text-[#7A312A]",
+};
+
+export const RECEIPT_ACTION_LABELS: Record<TurnMutationReceipt["action"], string> = {
+  BOOK: "Agendada",
+  RESCHEDULE: "Remarcada",
+  CANCEL: "Cancelada",
+  HANDOFF: "Transferida",
+  QUERY: "Consulta",
 };
 
 export interface BootstrapData {
