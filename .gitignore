@@ -1,0 +1,16 @@
+node_modules
+.next
+dist
+.turbo
+coverage
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.log
+.env
+.env.*
+!.env.example
+playwright-report
+test-results
+.DS_Store
+Thumbs.db

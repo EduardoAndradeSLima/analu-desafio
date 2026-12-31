@@ -1,0 +1,23 @@
+{
+  "name": "analu-desafio",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @analu/web dev",
+    "dev:api": "pnpm --filter @analu/api dev",
+    "build": "pnpm --filter @analu/core build && pnpm --filter @analu/api build && pnpm --filter @analu/web build",
+    "typecheck": "pnpm --filter @analu/core typecheck && pnpm --filter @analu/api typecheck && pnpm --filter @analu/web typecheck",
+    "test": "pnpm --filter @analu/core test && pnpm --filter @analu/api test",
+    "eval": "pnpm --filter @analu/api eval",
+    "test:e2e": "pnpm --filter @analu/web test:e2e",
+    "check": "pnpm typecheck && pnpm test && pnpm eval && pnpm build"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.0",
+    "typescript": "^5.8.2"
+  }
+}
