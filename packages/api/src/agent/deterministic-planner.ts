@@ -308,7 +308,11 @@ export function planStepZero(params: {
     const nextDate = state.nextSuggestedDateYmd ?? pickNearestWorkingDate(pro, addDaysToYmd(state.lastDateYmd ?? todayYmd, 1));
     return { toolCalls: [{ name: "listar_horarios", args: { dateYmd: nextDate, professionalId: pro.id, serviceId: svc.id, period: analysis.entities.period ?? undefined } }] };
   }
-  if (analysis.acts.ackShort >= 0.85 || analysis.acts.confirmAck >= 0.8) {
+  if (
+    (analysis.acts.ackShort >= 0.85 || analysis.acts.confirmAck >= 0.8) &&
+    !analysis.entities.slotOrdinal &&
+    !analysis.entities.timeHm
+  ) {
     if (state.lastAssistantAct === "NO_SLOTS_OFFERED_NEXT") {
       const nextDate = state.nextSuggestedDateYmd ?? pickNearestWorkingDate(pro, addDaysToYmd(state.lastDateYmd ?? todayYmd, 1));
       return { toolCalls: [{ name: "listar_horarios", args: { dateYmd: nextDate, professionalId: pro.id, serviceId: svc.id } }] };

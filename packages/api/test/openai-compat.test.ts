@@ -85,7 +85,7 @@ describe("OpenAiCompatModel adapter", () => {
   it("normalizes Gemini endpoint/model, strips null/empty optional args, and accepts dateYmd + timeHm", async () => {
     const r1 = resolveEndpointAndModel({ apiKey: "AIzaFakeKey123" });
     assert.equal(r1.endpoint, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
-    assert.equal(r1.model, "gemini-2.5-flash");
+    assert.equal(r1.model, "gemini-3.5-flash-lite");
 
     const r2 = resolveEndpointAndModel({
       apiKey: "AIzaFakeKey123",
@@ -93,7 +93,7 @@ describe("OpenAiCompatModel adapter", () => {
       model: "models/gemini-2.5-flash",
     });
     assert.equal(r2.endpoint, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
-    assert.equal(r2.model, "gemini-2.5-flash");
+    assert.equal(r2.model, "gemini-3.5-flash-lite");
 
     let calledUrl = "";
     globalThis.fetch = async (url) => {

@@ -20,6 +20,13 @@ interface ChatCompletionResponse {
 }
 
 const GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
+const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEPRECATED_GEMINI_MODELS = new Set([
+  "gemini-1.5-flash",
+  "gemini-2.0-flash",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+]);
 
 const RECEPTIONIST_INSTRUCTIONS = [
   "ESTILO DE ATENDIMENTO: Você é a recepcionista da clínica no WhatsApp. Responda em português do Brasil natural, caloroso e direto (1 a 3 frases curtas, sem listas gigantes nem emojis).",
@@ -50,9 +57,14 @@ export function resolveEndpointAndModel(config: OpenAiCompatConfig): { endpoint:
   }
 
   const rawModel = config.model?.trim();
-  let model = rawModel && rawModel.length > 0 ? rawModel : isGeminiHost ? "gemini-2.5-flash" : "gpt-4o-mini";
-  if (isGeminiHost && model.startsWith("models/")) {
-    model = model.slice("models/".length);
+  let model = rawModel && rawModel.length > 0 ? rawModel : isGeminiHost ? GEMINI_DEFAULT_MODEL : "gpt-4o-mini";
+  if (isGeminiHost) {
+    if (model.startsWith("models/")) {
+      model = model.slice("models/".length);
+    }
+    if (DEPRECATED_GEMINI_MODELS.has(model)) {
+      model = GEMINI_DEFAULT_MODEL;
+    }
   }
 
   return { endpoint, model };
@@ -128,10 +140,10 @@ function buildProviderMessages(input: AgentModelInput): Array<Record<string, unk
  * Throws explicitly on upstream failures so callers decide how to handle resilience.
  */
 export class OpenAiCompatModel implements AgentModel {
-  readonly name: string;
+  name: string;
   private readonly endpoint: string;
   private readonly apiKey: string;
-  private readonly model: string;
+  private model: string;
   private readonly timeoutMs: number;
 
   constructor(config: OpenAiCompatConfig) {
@@ -143,17 +155,15 @@ export class OpenAiCompatModel implements AgentModel {
     this.name = `openai-compat:${this.model}`;
   }
 
-  async generate(input: AgentModelInput): Promise<AgentModelOutput> {
-    const messages = buildProviderMessages(input);
-
-    const res = await fetch(this.endpoint, {
+  private async callCompletion(messages: Array<Record<string, unknown>>, modelName: string): Promise<Response> {
+    return fetch(this.endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${this.apiKey}`,
       },
       body: JSON.stringify({
-        model: this.model,
+        model: modelName,
         temperature: 0.2,
         messages,
         tools: OPENAI_TOOL_DEFINITIONS,
@@ -161,10 +171,31 @@ export class OpenAiCompatModel implements AgentModel {
       }),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
+  }
 
+  async generate(input: AgentModelInput): Promise<AgentModelOutput> {
+    const messages = buildProviderMessages(input);
+
+    let res = await this.callCompletion(messages, this.model);
     if (!res.ok) {
-      const errBody = await res.text().catch(() => "");
-      throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 260)}`);
+      let errBody = await res.text().catch(() => "");
+      if (res.status === 404 && this.endpoint.includes("generativelanguage.googleapis.com")) {
+        const recMatch = /use\s+models\/([a-z0-9.-]+)/i.exec(errBody);
+        const recommended = recMatch?.[1];
+        if (recommended && recommended !== this.model) {
+          this.model = recommended;
+          this.name = `openai-compat:${recommended}`;
+          res = await this.callCompletion(messages, recommended);
+          if (!res.ok) {
+            errBody = await res.text().catch(() => "");
+            throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 260)}`);
+          }
+        } else {
+          throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 260)}`);
+        }
+      } else {
+        throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 260)}`);
+      }
     }
 
     const json = (await res.json()) as ChatCompletionResponse;
