@@ -40,12 +40,15 @@ export function useAgendaMutations({
       }
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (shouldFailNow()) headers["x-simulate-failure"] = "1";
+      const syncAppointment = snapshot
+        ? (({ menuActions: _ignored, ...rest }) => rest)(snapshot)
+        : undefined;
 
       try {
         const res = await fetch(`/api/appointments/${id}`, {
           method: "PATCH",
           headers,
-          body: JSON.stringify(patch),
+          body: JSON.stringify(syncAppointment ? { ...patch, syncAppointment } : patch),
         });
         if (!res.ok) {
           // Surgical rollback by id so concurrent updates on other rows are preserved
@@ -57,7 +60,13 @@ export function useAgendaMutations({
           showToast(message, "error");
           return { ok: false, error: message };
         }
-        await loadAppointments();
+        const data = (await res.json().catch(() => ({}))) as { appointment?: AppointmentDTO };
+        if (data.appointment) {
+          const updated = data.appointment;
+          setAppointments((cur) => cur.map((a) => (a.id === id ? updated : a)));
+        } else {
+          await loadAppointments();
+        }
         showToast(successMsg, "ok");
         return { ok: true };
       } catch {

@@ -19,6 +19,7 @@ interface WeeklyCalendarGridProps {
   displayTimeZone: string;
   onMoveAppointment: (appt: AppointmentDTO, targetStartsAtMs: number) => void;
   onSelectAppointment: (appt: AppointmentDTO) => void;
+  onLockedAppointmentClick?: (appt: AppointmentDTO) => void;
 }
 
 const START_HOUR = 8;
@@ -54,7 +55,14 @@ function assignLanes(dayAppts: AppointmentDTO[]) {
 }
 
 export function WeeklyCalendarGrid({
-  weekDays, appointments, services, clinicTimeZone, displayTimeZone, onMoveAppointment, onSelectAppointment,
+  weekDays,
+  appointments,
+  services,
+  clinicTimeZone,
+  displayTimeZone,
+  onMoveAppointment,
+  onSelectAppointment,
+  onLockedAppointmentClick,
 }: WeeklyCalendarGridProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [hoverCell, setHoverCell] = useState<string | null>(null);
@@ -129,29 +137,97 @@ export function WeeklyCalendarGrid({
                   const endLabel = formatTimeInZone(appt.endsAtMs, displayTimeZone);
                   const svcName = svcMap.get(appt.serviceId) ?? appt.serviceId;
                   const firstName = appt.patientName.split(" ")[0] ?? appt.patientName;
-                  const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · ${svcName}`;
+                  const lockedReason =
+                    appt.status === "completed"
+                      ? "Realizada"
+                      : appt.status === "cancelled"
+                        ? "Cancelada"
+                        : null;
+                  const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · ${svcName}${
+                    lockedReason ? ` (${lockedReason} — não pode ser movida)` : ""
+                  }`;
+                  const activateCard = () => {
+                    if (canEdit) onSelectAppointment(appt);
+                    else onLockedAppointmentClick?.(appt);
+                  };
                   return (
-                    <button
-                      key={appt.id} type="button" draggable={canEdit} data-testid={`grid-card-${appt.code}`}
+                    <div
+                      key={appt.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-disabled={!canEdit}
+                      draggable={canEdit}
+                      data-testid={`grid-card-${appt.code}`}
                       title={tooltip}
-                      onDragStart={(ev) => { setDraggingId(appt.id); ev.dataTransfer.setData("text/plain", appt.id); ev.dataTransfer.effectAllowed = "move"; }}
-                      onDragEnd={() => { setDraggingId(null); setHoverCell(null); }}
-                      onClick={() => { if (canEdit) onSelectAppointment(appt); }}
-                      style={{ top, height, left: `calc(${lane * widthPct}% + 2px)`, width: `calc(${widthPct}% - 4px)` }}
-                      aria-label={`${appt.patientName}, ${startLabel}${canEdit ? ". Enter para mover." : ""}`}
-                      className={`absolute overflow-hidden rounded border px-1.5 py-0.5 text-left text-[10px] leading-tight transition-opacity ${STATUS_STYLES[appt.status]} ${canEdit ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing" : "opacity-65"} ${draggingId === appt.id ? "opacity-40" : ""}`}
+                      onDragStart={(ev) => {
+                        if (!canEdit) {
+                          ev.preventDefault();
+                          return;
+                        }
+                        setDraggingId(appt.id);
+                        ev.dataTransfer.setData("text/plain", appt.id);
+                        ev.dataTransfer.effectAllowed = "move";
+                      }}
+                      onDragEnd={() => {
+                        setDraggingId(null);
+                        setHoverCell(null);
+                      }}
+                      onClick={activateCard}
+                      onKeyDown={(ev) => {
+                        if (ev.key === "Enter" || ev.key === " ") {
+                          ev.preventDefault();
+                          activateCard();
+                        }
+                      }}
+                      style={{
+                        top,
+                        height,
+                        left: `calc(${lane * widthPct}% + 2px)`,
+                        width: `calc(${widthPct}% - 4px)`,
+                      }}
+                      aria-label={`${appt.patientName}, ${startLabel}${
+                        lockedReason ? `, ${lockedReason}, bloqueada para mover` : ". Enter para mover."
+                      }`}
+                      className={`absolute select-none overflow-hidden rounded border px-1.5 py-0.5 text-left text-[10px] leading-tight transition-opacity ${
+                        STATUS_STYLES[appt.status]
+                      } ${
+                        canEdit
+                          ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing"
+                          : "cursor-not-allowed opacity-75"
+                      } ${draggingId === appt.id ? "opacity-40" : ""} ${
+                        draggingId ? "pointer-events-none" : ""
+                      }`}
                     >
                       {height < 28 && laneCount === 1 ? (
                         <div className="truncate text-[10px] font-medium">
-                          <span className="tabular-nums font-semibold">{startLabel}</span> · <span className="text-[#16211B]">{firstName}</span>
+                          <span className="tabular-nums font-semibold">{startLabel}</span> ·{" "}
+                          <span className={`text-[#16211B] ${appt.status === "cancelled" ? "line-through" : ""}`}>
+                            {firstName}
+                          </span>
+                          {lockedReason ? (
+                            <span className="ml-1 text-[9px] font-medium text-[#49524C]">· {lockedReason}</span>
+                          ) : null}
                         </div>
                       ) : (
                         <>
-                          <div className="tabular-nums text-[10px] font-semibold">{startLabel}</div>
-                          {height >= 28 ? <div className="truncate text-[11px] font-medium text-[#16211B]">{appt.patientName}</div> : null}
+                          <div className="truncate tabular-nums text-[10px] font-semibold">
+                            {startLabel}
+                            {lockedReason ? (
+                              <span className="ml-1 font-medium text-[#49524C]">· {lockedReason}</span>
+                            ) : null}
+                          </div>
+                          {height >= 28 ? (
+                            <div
+                              className={`truncate text-[11px] font-medium text-[#16211B] ${
+                                appt.status === "cancelled" ? "line-through" : ""
+                              }`}
+                            >
+                              {appt.patientName}
+                            </div>
+                          ) : null}
                         </>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
               </div>

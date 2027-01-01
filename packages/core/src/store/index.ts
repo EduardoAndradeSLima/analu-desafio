@@ -166,6 +166,7 @@ export class AnaluStore {
 
   getAppointments(filters?: { clinicId?: string; professionalId?: string; patientId?: string; status?: AppointmentStatus; fromMs?: number; toMs?: number }): Appointment[] { return this.appointmentsRepo.list(filters); }
   getAppointment(idOrCode: string): Appointment | null { return this.appointmentsRepo.get(idOrCode); }
+  ensureAppointmentSnapshot(snapshot: Appointment): void { this.appointmentsRepo.ensureSnapshot(snapshot); }
   getOverrideAuditLogs(appointmentId?: string): OverrideAuditLog[] { return this.appointmentsRepo.getOverrideLogs(appointmentId); }
   createAppointment(input: CreateAppointmentInput): Appointment { return this.appointmentsRepo.create(input); }
   updateAppointment(idOrCode: string, patch: UpdateAppointmentInput): Appointment { return this.appointmentsRepo.update(idOrCode, patch); }

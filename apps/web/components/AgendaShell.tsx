@@ -102,6 +102,14 @@ export function AgendaShell() {
                 clinicTimeZone={ctrl.boot.clinic.timeZone}
                 displayTimeZone={ctrl.displayTimeZone}
                 onSelectAppointment={(appt) => setRescheduleTarget(appt)}
+                onLockedAppointmentClick={(appt) =>
+                  ctrl.showToast(
+                    appt.status === "completed"
+                      ? "Consulta já realizada não pode ser movida."
+                      : "Consulta cancelada não pode ser movida.",
+                    "info",
+                  )
+                }
                 onMoveAppointment={(appt, targetMs) =>
                   void ctrl.mutateAppointment(
                     appt.id,
@@ -161,7 +169,16 @@ export function AgendaShell() {
         professionals={ctrl.boot.professionals}
         services={ctrl.boot.services}
         onClose={() => setEncaixeOpen(false)}
-        onCreated={async () => { await ctrl.loadAppointments(); ctrl.showToast("Encaixe registrado na agenda.", "info"); }}
+        onCreated={async (created) => {
+          if (created) {
+            ctrl.setAppointments((cur) =>
+              [...cur.filter((a) => a.id !== created.id), created].sort((a, b) => a.startsAtMs - b.startsAtMs),
+            );
+          } else {
+            await ctrl.loadAppointments();
+          }
+          ctrl.showToast("Encaixe registrado na agenda.", "info");
+        }}
       />
 
       <ToastNotice toast={ctrl.toast} onDismiss={() => ctrl.setToast(null)} />

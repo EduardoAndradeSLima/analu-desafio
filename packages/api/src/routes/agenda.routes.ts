@@ -8,6 +8,7 @@ import {
   getZonedParts,
   listAvailableSlots,
   type AnaluStore,
+  type Appointment,
   type AppointmentStatus,
 } from "@analu/core";
 import { Hono, type Context } from "hono";
@@ -151,7 +152,15 @@ export function createAgendaRoutes(store: AnaluStore, nowFn: () => number) {
     if (shouldSimulateFailure(c)) {
       return c.json({ error: "SIMULATED_FAILURE", message: "Falha simulada de rede — alteração revertida." }, 503);
     }
-    const patch = UpdateAppointmentInputSchema.parse(await c.req.json());
+    const rawBody = (await c.req.json()) as Record<string, unknown>;
+    const { syncAppointment, ...patchRaw } = rawBody;
+    if (syncAppointment && typeof syncAppointment === "object") {
+      const snap = syncAppointment as Appointment;
+      if (snap.id && snap.code && snap.clinicId && snap.professionalId && snap.serviceId && Number.isFinite(snap.startsAtMs)) {
+        store.ensureAppointmentSnapshot(snap);
+      }
+    }
+    const patch = UpdateAppointmentInputSchema.parse(patchRaw);
     const updated = store.updateAppointment(c.req.param("id"), patch);
     return c.json({ appointment: { ...updated, menuActions: getAppointmentMenuActions(updated, nowFn()) } });
   });

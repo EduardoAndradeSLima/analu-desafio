@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { localDateTimeToUtcMs, type Professional, type Service } from "@analu/core/browser";
+import type { AppointmentDTO } from "@/lib/ui-types";
 
 interface EncaixeModalProps {
   open: boolean;
@@ -12,7 +13,7 @@ interface EncaixeModalProps {
   professionals: Professional[];
   services: Service[];
   onClose: () => void;
-  onCreated: () => Promise<void>;
+  onCreated: (created?: AppointmentDTO) => Promise<void> | void;
 }
 
 export function EncaixeModal({
@@ -65,8 +66,9 @@ export function EncaixeModal({
         setErrorMsg(err.message ?? "Erro ao registrar encaixe.");
         return;
       }
+      const data = (await res.json().catch(() => ({}))) as { appointment?: AppointmentDTO };
       setPatientName(""); setReason("");
-      await onCreated(); onClose();
+      await onCreated(data.appointment); onClose();
     } catch {
       setErrorMsg("Falha de conexão ao gravar encaixe.");
     } finally {

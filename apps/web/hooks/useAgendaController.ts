@@ -159,7 +159,7 @@ export function useAgendaController() {
   }, [appointments, boot, selectedDay]);
 
   return {
-    boot, bootError, loadBootstrap, clinicId, appointments, dayAppointments, dayCounts, weekDays,
+    boot, bootError, loadBootstrap, clinicId, appointments, setAppointments, dayAppointments, dayCounts, weekDays,
     selectedDay, selectedPro, selectedStatus, searchQuery, viewMode, activeSection, loading, simulateFail, setSimulateFail,
     displayTimeZone, highlightId, toast, setToast, showToast,
     updateParams, loadAppointments, mutateAppointment, handleStatusAction, focusAppointment,

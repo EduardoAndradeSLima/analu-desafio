@@ -88,6 +88,46 @@ export class AppointmentsRepo {
     return row ? mapAppointment(row) : null;
   }
 
+  /**
+   * Idempotently hydrates an appointment snapshot onto the current SQLite instance
+   * (prevents 404/split-brain when mutations cross ephemeral serverless /tmp containers).
+   */
+  ensureSnapshot(snapshot: Appointment): void {
+    this.deps.runImmediate(() => {
+      if (this.get(snapshot.id)) return;
+      this.deps.db
+        .prepare(
+          `INSERT OR IGNORE INTO appointments (id, code, clinic_id, professional_id, service_id, patient_id, patient_name, beneficiary_name, starts_at_ms, ends_at_ms, status, notes, is_override, override_reason, created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          snapshot.id,
+          snapshot.code,
+          snapshot.clinicId,
+          snapshot.professionalId,
+          snapshot.serviceId,
+          snapshot.patientId,
+          snapshot.patientName,
+          snapshot.beneficiaryName ?? null,
+          snapshot.startsAtMs,
+          snapshot.endsAtMs,
+          snapshot.status,
+          snapshot.notes ?? null,
+          snapshot.isOverride ? 1 : 0,
+          snapshot.overrideReason ?? null,
+          snapshot.createdAtMs,
+          snapshot.updatedAtMs,
+        );
+      if (OCCUPYING_STATUSES.has(snapshot.status) && !snapshot.isOverride) {
+        try {
+          this.insertLocks(snapshot.professionalId, snapshot.id, snapshot.startsAtMs, snapshot.endsAtMs);
+        } catch {
+          // Ignore lock collision during best-effort hydration; update() enforces real conflict checks.
+        }
+      }
+    });
+  }
+
   getOverrideLogs(appointmentId?: string): OverrideAuditLog[] {
     const rows = appointmentId
       ? this.deps.db.prepare("SELECT * FROM override_audit_logs WHERE appointment_id = ? ORDER BY created_at_ms DESC").all(appointmentId)

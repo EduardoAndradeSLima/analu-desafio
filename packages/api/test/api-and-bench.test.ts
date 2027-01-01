@@ -167,6 +167,37 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     assert.equal(srJson.conversation.status, "active");
     assert.ok(srJson.messages.some((m) => m.id === "m-sync-1"));
 
+    // Cross-container appointment hydration via syncAppointment on PATCH
+    const startMs = localDateTimeToUtcMs("2026-06-29", 10, 0, "America/Sao_Paulo");
+    const targetMs = localDateTimeToUtcMs("2026-06-29", 14, 0, "America/Sao_Paulo");
+    const syncAppt = {
+      id: "appt-ephemeral-1",
+      code: "AP-991",
+      clinicId: "clinic-sp",
+      professionalId: "pro-camila",
+      serviceId: "svc-consulta",
+      patientId: "pat-01",
+      patientName: "Paciente Container A",
+      beneficiaryName: null,
+      startsAtMs: startMs,
+      endsAtMs: startMs + 30 * 60_000,
+      status: "confirmed",
+      notes: null,
+      isOverride: false,
+      overrideReason: null,
+      createdAtMs: nowMs - 5000,
+      updatedAtMs: nowMs - 5000,
+    };
+    const patchHydrated = await appB.request("/api/appointments/appt-ephemeral-1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ startsAtMs: targetMs, syncAppointment: syncAppt }),
+    });
+    assert.equal(patchHydrated.status, 200);
+    const phJson = (await patchHydrated.json()) as { appointment: { id: string; startsAtMs: number } };
+    assert.equal(phJson.appointment.id, "appt-ephemeral-1");
+    assert.equal(phJson.appointment.startsAtMs, targetMs);
+
     storeB.close();
     store.close();
   });
