@@ -44,7 +44,12 @@ function summarizeToolPayload(toolName: string | null, rawJson: string | null, t
       const slots = parsed.slots as Array<{ startsAtMs: number; label?: string }>;
       const top = slots.slice(0, 5).map((s) => s.label ?? formatTimeInZone(s.startsAtMs, timeZone));
       const suffix = slots.length > 5 ? ` (+${slots.length - 5} opções)` : "";
-      return `[listar_horarios] ${String(parsed.dateYmd ?? "")}: ${top.join(", ") || "sem vagas"}${suffix}`;
+      const proTag = parsed.professionalId ? ` (${String(parsed.professionalId)})` : "";
+      const nextDays = Array.isArray(parsed.nextAvailableDays)
+        ? (parsed.nextAvailableDays as Array<{ dateYmd?: string }>)
+        : [];
+      const proxTag = slots.length === 0 && nextDays[0]?.dateYmd ? ` | prox=${nextDays[0].dateYmd}` : "";
+      return `[listar_horarios] ${String(parsed.dateYmd ?? "")}${proTag}: ${top.join(", ") || "sem vagas"}${suffix}${proxTag}`;
     }
     if (toolName === "listar_minhas_consultas" && Array.isArray(parsed.appointments)) {
       const items = parsed.appointments as Array<{ code: string; status: string; label?: string }>;

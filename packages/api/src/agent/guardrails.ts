@@ -107,9 +107,40 @@ export function renderSlotListTruth(params: {
   serviceName: string;
   slots: Array<{ startsAtMs: number; label: string }>;
   timeZone: string;
+  nextAvailableDays?: Array<{
+    dateYmd: string;
+    dateLabel: string;
+    weekdayLabel: string;
+    sampleSlots: string[];
+  }>;
+  alternativeProfessionals?: Array<{
+    professionalId: string;
+    professionalName: string;
+    specialty: string;
+    dateYmd: string;
+    dateLabel: string;
+    weekdayLabel: string;
+    sampleSlots: string[];
+  }>;
 }): string {
   const dateLabel = formatShortDatePtBr(params.dateYmd);
   if (params.slots.length === 0) {
+    const nextDays = params.nextAvailableDays ?? [];
+    const alts = params.alternativeProfessionals ?? [];
+    if (nextDays.length > 0 || alts.length > 0) {
+      const nextTxt =
+        nextDays.length > 0
+          ? ` Próximas datas livres com ${params.professionalName}: ${nextDays
+              .slice(0, 2)
+              .map((d) => `${d.weekdayLabel} ${d.dateLabel} (${d.sampleSlots.slice(0, 3).join(", ")})`)
+              .join(" e ")}.`
+          : "";
+      const altTxt =
+        alts.length > 0
+          ? ` Ou com ${alts[0]!.professionalName} (${alts[0]!.specialty}) em ${alts[0]!.weekdayLabel} ${alts[0]!.dateLabel} (${alts[0]!.sampleSlots.slice(0, 3).join(", ")}).`
+          : "";
+      return `Não há horários livres para ${params.serviceName} com ${params.professionalName} em ${dateLabel}.${nextTxt}${altTxt} Qual dia e horário você prefere?`;
+    }
     return `Não há horários livres para ${params.serviceName} com ${params.professionalName} em ${dateLabel}. Posso verificar outro dia ou profissional.`;
   }
   const labels = params.slots.slice(0, 6).map((s) => formatTimeInZone(s.startsAtMs, params.timeZone));

@@ -5,6 +5,7 @@ import {
   analyzeTurn,
   buildContext,
   buildNaiveContext,
+  extractPendingState,
   runAgentTurn,
   verifyReplyAgainstReceipts,
   type AgentModel,
@@ -127,6 +128,48 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
       { id: "pro-custom", clinicId: "clinic-sp", name: "Dra. Ana Clara", specialty: "Dermato", registryCode: "CRM 1", workingHours: [] },
     ]);
     assert.equal(dynPro.entities.professionalHint, "pro-custom");
+
+    // Imperative/colloquial WhatsApp PT-BR intents & specialty matching
+    const pros = [
+      { id: "pro-camila", clinicId: "clinic-sp", name: "Dra. Camila Duarte", specialty: "Clínica Geral", registryCode: "CRM 1", workingHours: [] },
+      { id: "pro-rafael", clinicId: "clinic-sp", name: "Dr. Rafael Mendes", specialty: "Cardiologia Preventiva", registryCode: "CRM 2", workingHours: [] },
+    ];
+    assert.ok(analyzeTurn("MARCA", nowMs, "America/Sao_Paulo", pros).acts.book >= 0.9);
+    assert.ok(analyzeTurn("DIAS", nowMs, "America/Sao_Paulo", pros).acts.askDays >= 0.9);
+    assert.ok(analyzeTurn("quais profissionais", nowMs, "America/Sao_Paulo", pros).acts.askProfessionals >= 0.9);
+    assert.ok(analyzeTurn("pode", nowMs, "America/Sao_Paulo", pros).acts.ackShort >= 0.85);
+    assert.equal(analyzeTurn("Tem cardiologista na segunda?", nowMs, "America/Sao_Paulo", pros).entities.professionalHint, "pro-rafael");
+    assert.ok(analyzeTurn("Tem cardiologista na segunda?", nowMs, "America/Sao_Paulo", pros).acts.listSlots >= 0.9);
+    assert.equal(analyzeTurn("o primeiro horario", nowMs, "America/Sao_Paulo", pros).entities.slotOrdinal, "first");
+    assert.ok(analyzeTurn("Perfeito, obrigado!", nowMs, "America/Sao_Paulo", pros).acts.thanksOrClose >= 0.85);
+    assert.ok(analyzeTurn("Posso tomar meu anticoagulante antes?", nowMs, "America/Sao_Paulo", pros).acts.clinicalQuestion >= 0.95);
+    assert.equal(analyzeTurn("Quero marcar retorno para mostrar meus exames", nowMs, "America/Sao_Paulo", pros).acts.clinicalQuestion, 0);
+
+    // Serverless state reconstruction from user + assistant messages ONLY (no tool messages)
+    const reconstructed = extractPendingState(
+      {
+        staticPrefix: "",
+        dynamicBlock: "",
+        messages: [
+          { role: "user", content: "quero marcar com Dr. Rafael amanha", createdAtMs: nowMs - 20_000 },
+          {
+            role: "assistant",
+            content: "Não há horários livres para Consulta Clínica com Dr. Rafael Mendes em 02/01. Próximas datas livres com Dr. Rafael Mendes: seg 04/01 (09:00, 09:15, 09:30). Qual dia e horário você prefere?",
+            createdAtMs: nowMs - 10_000,
+          },
+        ],
+        estimatedTokens: 100,
+        prefixTokens: 10,
+        droppedByPause: 0,
+        droppedByBudget: 0,
+        compressedToolMessages: 0,
+      },
+      "America/Sao_Paulo",
+      pros,
+    );
+    assert.equal(reconstructed.lastAssistantAct, "NO_SLOTS_OFFERED_NEXT");
+    assert.equal(reconstructed.lastProId, "pro-rafael");
+    assert.equal(reconstructed.nextSuggestedDateYmd, "2027-01-04");
   });
 
   it("blocks a hallucinated model claiming booking succeeded without TurnMutationReceipt ok:true", async () => {

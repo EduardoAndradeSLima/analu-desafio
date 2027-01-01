@@ -9,6 +9,11 @@ import {
   type TurnMutationReceipt,
 } from "@analu/core";
 import {
+  scanNextAvailableDays,
+  type AlternativeProAvailability,
+  type NextAvailableDay,
+} from "./clinic-info.js";
+import {
   CancelarConsultaSchema,
   ListarHorariosSchema,
   MarcarConsultaSchema,
@@ -65,19 +70,77 @@ export function executeTool(call: ToolCallRequest, ctx: ToolExecutionContext): T
       const parsed = ListarHorariosSchema.parse(call.args);
       const pro = pros.find((p) => p.id === parsed.professionalId) ?? pros[0]!;
       const svc = services.find((s) => s.id === parsed.serviceId) ?? services.find((s) => s.durationMin === 30) ?? services[0]!;
+      const blocks = store.getBlocks(clinicId);
+      const proAppts = store.getAppointments({ clinicId, professionalId: pro.id });
       const rawSlots = listAvailableSlots({
         clinic, professional: pro, service: svc, dateYmd: parsed.dateYmd, nowMs,
-        blocks: store.getBlocks(clinicId),
-        appointments: store.getAppointments({ clinicId, professionalId: pro.id }),
+        blocks,
+        appointments: proAppts,
       });
       const filtered = parsed.period
         ? rawSlots.filter((s) => (parsed.period === "morning" ? getZonedParts(s.startsAtMs, clinic.timeZone).hour < 12 : getZonedParts(s.startsAtMs, clinic.timeZone).hour >= 12))
         : rawSlots;
       const slots = filtered.map((s) => ({ startsAtMs: s.startsAtMs, endsAtMs: s.endsAtMs, label: formatTimeInZone(s.startsAtMs, clinic.timeZone) }));
+
+      let nextAvailableDays: NextAvailableDay[] = [];
+      let alternativeProfessionals: AlternativeProAvailability[] = [];
+      if (slots.length === 0) {
+        nextAvailableDays = scanNextAvailableDays({
+          clinic,
+          professional: pro,
+          service: svc,
+          afterYmd: parsed.dateYmd,
+          nowMs,
+          blocks,
+          appointments: proAppts,
+          maxResults: 3,
+          maxScanDays: 10,
+        });
+        for (const other of pros) {
+          if (other.id === pro.id) continue;
+          const otherAppts = store.getAppointments({ clinicId, professionalId: other.id });
+          const otherDays = scanNextAvailableDays({
+            clinic,
+            professional: other,
+            service: svc,
+            afterYmd: parsed.dateYmd,
+            nowMs,
+            blocks,
+            appointments: otherAppts,
+            maxResults: 1,
+            maxScanDays: 5,
+            includeStart: true,
+          });
+          if (otherDays[0]) {
+            alternativeProfessionals.push({
+              professionalId: other.id,
+              professionalName: other.name,
+              specialty: other.specialty,
+              dateYmd: otherDays[0].dateYmd,
+              dateLabel: otherDays[0].dateLabel,
+              weekdayLabel: otherDays[0].weekdayLabel,
+              sampleSlots: otherDays[0].sampleSlots,
+            });
+          }
+        }
+      }
+
       const msg = `${slots.length} horário(s) livre(s) em ${formatShortDatePtBr(parsed.dateYmd)} com ${pro.name}.`;
       return {
         name: call.name, ok: true,
-        data: { ok: true, dateYmd: parsed.dateYmd, dateLabel: formatShortDatePtBr(parsed.dateYmd), professionalId: pro.id, professionalName: pro.name, serviceId: svc.id, serviceName: svc.name, slots },
+        data: {
+          ok: true,
+          dateYmd: parsed.dateYmd,
+          dateLabel: formatShortDatePtBr(parsed.dateYmd),
+          professionalId: pro.id,
+          professionalName: pro.name,
+          professionalSpecialty: pro.specialty,
+          serviceId: svc.id,
+          serviceName: svc.name,
+          slots,
+          nextAvailableDays,
+          alternativeProfessionals,
+        },
         receipt: { action: "QUERY", ok: true, professionalId: pro.id, professionalName: pro.name, serviceId: svc.id, serviceName: svc.name, message: msg },
       };
     }

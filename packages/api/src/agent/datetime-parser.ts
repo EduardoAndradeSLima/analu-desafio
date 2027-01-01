@@ -34,12 +34,20 @@ export function resolveRelativeDate(normalized: string, nowMs: number, timeZone:
   }
 
   const weekdays: Array<[string, number]> = [
+    ["domingo", 0],
+    ["dom", 0],
     ["segunda", 1],
+    ["seg", 1],
     ["terca", 2],
+    ["ter", 2],
     ["quarta", 3],
+    ["qua", 3],
     ["quinta", 4],
+    ["qui", 4],
     ["sexta", 5],
+    ["sex", 5],
     ["sabado", 6],
+    ["sab", 6],
   ];
   for (const [token, targetDow] of weekdays) {
     if (new RegExp(`\\b${token}\\b`).test(normalized)) {
@@ -58,6 +66,9 @@ const COUNTER_NOUNS =
 export function extractTimeHm(normalized: string): string | null {
   const colon = /\b([01]?\d|2[0-3]):([0-5]\d)\b/.exec(normalized);
   if (colon) return `${colon[1]!.padStart(2, "0")}:${colon[2]}`;
+
+  const halfHour = /\b([01]?\d|2[0-3])\s+e\s+meia\b/.exec(normalized);
+  if (halfHour) return `${halfHour[1]!.padStart(2, "0")}:30`;
 
   const hFormat = /\b([01]?\d|2[0-3])\s*(?:h|horas?)\s*([0-5]\d)?\b/.exec(normalized);
   if (hFormat) return `${hFormat[1]!.padStart(2, "0")}:${(hFormat[2] ?? "00").padStart(2, "0")}`;
