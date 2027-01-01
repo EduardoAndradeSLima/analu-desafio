@@ -213,6 +213,89 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
       { action: "BOOK", ok: true, appointmentCode: "AP-500", startsAtMs: slotMs, message: "Consulta #AP-500 marcada para 22/06 às 10:00." },
     ], "America/Sao_Paulo");
     assert.equal(dateMismatch.blockedHallucination, true);
+
+    // Block phantom passive/continuous handoff claims when no HANDOFF receipt exists
+    const phantomHandoff1 = verifyReplyAgainstReceipts(
+      "Sua conversa já foi transferida para nossa recepção humana. Em breve um atendente irá continuar.",
+      [],
+    );
+    assert.equal(phantomHandoff1.blockedHallucination, true);
+    assert.ok(phantomHandoff1.safeReply.includes("atendimento automático ativo"));
+
+    const phantomHandoff2 = verifyReplyAgainstReceipts(
+      "Sua conversa continua com a nossa recepção humana. Em breve alguém vai te responder por aqui!",
+      [],
+    );
+    assert.equal(phantomHandoff2.blockedHallucination, true);
+    store.close();
+  });
+
+  it("cuts pre-reactivation handoff context and filters stale human-handoff assistant bubbles while active", () => {
+    const nowMs = localDateTimeToUtcMs("2027-01-01", 11, 22, "America/Sao_Paulo");
+    const store = new AnaluStore({ dbPath: ":memory:", now: () => nowMs });
+    const clinic = store.getClinic("clinic-sp");
+    const pros = store.getProfessionals("clinic-sp");
+    const services = store.getServices("clinic-sp");
+    const conv = store.createConversation({ clinicId: "clinic-sp", patientId: "pat-reactivate" });
+
+    store.addMessage({
+      conversationId: conv.id,
+      role: "user",
+      content: "Posso continuar tomando meu anticoagulante antes da avaliação?",
+      createdAtMs: nowMs - 60_000,
+    });
+    store.addMessage({
+      conversationId: conv.id,
+      role: "assistant",
+      content: "Sua conversa foi transferida para nossa recepção humana.",
+      createdAtMs: nowMs - 55_000,
+    });
+    store.addMessage({
+      conversationId: conv.id,
+      role: "system",
+      content: "IA ativada para responder automaticamente.",
+      createdAtMs: nowMs - 30_000,
+    });
+    store.addMessage({
+      conversationId: conv.id,
+      role: "user",
+      content: "oi",
+      createdAtMs: nowMs - 20_000,
+    });
+    store.addMessage({
+      conversationId: conv.id,
+      role: "assistant",
+      content: "Sua conversa continua com a nossa recepção humana. Em breve alguém vai te responder por aqui!",
+      createdAtMs: nowMs - 10_000,
+    });
+    store.addMessage({
+      conversationId: conv.id,
+      role: "user",
+      content: "oii",
+      createdAtMs: nowMs,
+    });
+
+    const ctx = buildContext({
+      clinic,
+      conversation: conv,
+      appointments: [],
+      nowMs,
+      budget: { maxTokens: 1400 },
+      messages: store.getMessages(conv.id),
+      professionals: pros,
+      services,
+    });
+
+    assert.equal(ctx.droppedByPause, 3);
+    assert.ok(!ctx.messages.some((m) => m.content.includes("anticoagulante")));
+    assert.ok(!ctx.messages.some((m) => m.content.includes("recepção humana")));
+    assert.deepEqual(
+      ctx.messages.map((m) => ({ role: m.role, content: m.content })),
+      [
+        { role: "user", content: "oi" },
+        { role: "user", content: "oii" },
+      ],
+    );
     store.close();
   });
 });

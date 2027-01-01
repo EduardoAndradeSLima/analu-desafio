@@ -31,7 +31,7 @@ const MUTATION_CLAIMS = [
   },
   {
     kind: "HANDOFF" as const,
-    pattern: /\b(transferi\s+para|encaminhei\s+para|atendente\s+humano\s+acionado|transferido\s+para\s+humano|recepcao\s+acionada)\b/i,
+    pattern: /\b(transferi(?:d[oa])?\s+para|foi\s+transferid[oa]|encaminh(?:ei|ad[oa])\s+para|foi\s+encaminhad[oa]|continua\s+com\s+(?:a\s+)?(?:nossa\s+)?recepcao|recepcao\s+humana|atendente\s+humano\s+acionado|recepcao\s+acionada)\b/i,
   },
 ];
 
@@ -47,6 +47,14 @@ export function verifyReplyAgainstReceipts(
     const matching = receipts.filter((r) => r.action === claim.kind && r.ok);
     if (matching.length === 0) {
       const failed = receipts.find((r) => r.action === claim.kind && !r.ok);
+      if (claim.kind === "HANDOFF" && !failed) {
+        return {
+          safeReply:
+            "Olá! Estou com o atendimento automático ativo por aqui. Posso consultar horários livres, informar nossos médicos ou agendar, remarcar e cancelar consultas. Como posso ajudar?",
+          blockedHallucination: true,
+          reason: "Afirmação de HANDOFF sem TurnMutationReceipt ok:true.",
+        };
+      }
       return {
         safeReply: failed
           ? `Não foi possível concluir a operação: ${failed.message}`

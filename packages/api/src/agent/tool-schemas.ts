@@ -147,7 +147,7 @@ export const OPENAI_TOOL_DEFINITIONS = [
     function: {
       name: "transferir_para_humano",
       description:
-        "Transfere imediatamente a conversa para a recepção humana e silencia a IA. Use para dúvidas médicas/medicamentos, urgências, insatisfação ou pedido explícito de atendente.",
+        "Transfere para a recepção humana SOMENTE quando a ÚLTIMA mensagem do paciente pedir atendente humano, relatar urgência/dúvida sobre medicação ou forte insatisfação. Nunca chame em saudações ('oi') ou pedidos normais de agendamento.",
       parameters: {
         type: "object",
         properties: {

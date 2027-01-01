@@ -136,15 +136,29 @@ export function buildContext(input: {
   ].join("\n");
 
   let cutStartIdx = 0;
-  for (let i = 1; i < messages.length; i += 1) {
-    if (messages[i]!.createdAtMs - messages[i - 1]!.createdAtMs > PAUSE_CUT_MS) cutStartIdx = i;
+  for (let i = 0; i < messages.length; i += 1) {
+    const cur = messages[i]!;
+    if (i > 0 && cur.createdAtMs - messages[i - 1]!.createdAtMs > PAUSE_CUT_MS) {
+      cutStartIdx = i;
+    }
+    if (cur.role === "system" && /ia ativada/i.test(cur.content)) {
+      cutStartIdx = i + 1;
+    }
   }
   const droppedByPause = cutStartIdx;
   const sessionSlice = messages.slice(cutStartIdx);
 
+  const staleHandoffRe = /\b(foi transferid[oa]|ja foi transferid[oa]|continua com (?:a )?(?:nossa )?recepcao|recepcao humana)\b/i;
   let compressedToolMessages = 0;
   const mapped = sessionSlice
-    .filter((m) => m.role !== "system")
+    .filter((m) => {
+      if (m.role === "system") return false;
+      if (conversation.status === "active" && m.role === "assistant") {
+        const norm = m.content.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        if (staleHandoffRe.test(norm)) return false;
+      }
+      return true;
+    })
     .map((m) => {
       if (m.role === "tool") {
         compressedToolMessages += 1;

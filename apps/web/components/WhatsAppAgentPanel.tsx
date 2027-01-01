@@ -86,7 +86,7 @@ export function WhatsAppAgentPanel({
       setSelectedId((cur) => {
         const target = keepId !== undefined ? keepId : cur;
         if (target && data.conversations.some((c) => c.id === target)) return target;
-        return cur ?? data.conversations[0]?.id ?? null;
+        return cur ?? data.conversations.find((c) => c.status === "active")?.id ?? data.conversations[0]?.id ?? null;
       });
     } catch {
       setErrorMsg("Não foi possível carregar as conversas.");
@@ -128,6 +128,7 @@ export function WhatsAppAgentPanel({
       upsertConv(data.conversation);
       setThreads((cur) => ({ ...cur, [data.conversation.id]: toBubbles(data.messages) }));
       setSelectedId(data.conversation.id);
+      setMode("patient");
     } catch {
       setErrorMsg("Não foi possível iniciar a conversa.");
     }
