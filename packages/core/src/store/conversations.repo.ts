@@ -67,6 +67,7 @@ export class ConversationsRepo {
   }
 
   addMessage(input: {
+    id?: string;
     conversationId: string;
     role: MessageRole;
     content: string;
@@ -75,11 +76,11 @@ export class ConversationsRepo {
     receipts?: unknown;
     createdAtMs?: number;
   }): ConversationMessage {
-    const id = `msg-${crypto.randomUUID().slice(0, 8)}`;
+    const id = input.id ?? `msg-${crypto.randomUUID().slice(0, 8)}`;
     const ts = input.createdAtMs ?? this.deps.now();
     this.deps.db
       .prepare(
-        `INSERT INTO messages (id, conversation_id, role, content, tool_name, tool_payload_json, receipts_json, created_at_ms)
+        `INSERT OR IGNORE INTO messages (id, conversation_id, role, content, tool_name, tool_payload_json, receipts_json, created_at_ms)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
@@ -93,10 +94,63 @@ export class ConversationsRepo {
         ts,
       );
     this.deps.db
-      .prepare("UPDATE conversations SET updated_at_ms = ? WHERE id = ?")
+      .prepare("UPDATE conversations SET updated_at_ms = MAX(updated_at_ms, ?) WHERE id = ?")
       .run(ts, input.conversationId);
     const row = this.deps.db.prepare("SELECT * FROM messages WHERE id = ?").get(id)!;
     return mapMessage(row);
+  }
+
+  /**
+   * Idempotently hydrates conversation state onto the current SQLite instance
+   * (prevents split-brain across ephemeral serverless /tmp containers).
+   */
+  syncSnapshot(input: {
+    id: string;
+    clinicId: string;
+    patientId: string;
+    status?: ConversationStatus;
+    messages?: Array<{
+      id: string;
+      role: MessageRole;
+      content: string;
+      receiptsJson?: string | null;
+      createdAtMs: number;
+    }>;
+  }): Conversation {
+    const nowMs = this.deps.now();
+    let conv = this.get(input.id);
+    if (!conv) {
+      this.deps.db
+        .prepare(
+          `INSERT OR IGNORE INTO conversations (id, clinic_id, patient_id, channel, status, handoff_reason, handoff_at_ms, created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, 'whatsapp', ?, NULL, NULL, ?, ?)`,
+        )
+        .run(input.id, input.clinicId, input.patientId, input.status ?? "active", nowMs, nowMs);
+      conv = this.get(input.id)!;
+    } else if (input.status && conv.status !== input.status) {
+      this.deps.db
+        .prepare("UPDATE conversations SET status = ?, updated_at_ms = MAX(updated_at_ms, ?) WHERE id = ?")
+        .run(input.status, nowMs, input.id);
+      conv = this.get(input.id)!;
+    }
+
+    if (input.messages && input.messages.length > 0) {
+      const stmt = this.deps.db.prepare(
+        `INSERT OR IGNORE INTO messages (id, conversation_id, role, content, tool_name, tool_payload_json, receipts_json, created_at_ms)
+         VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)`,
+      );
+      let maxTs = conv.updatedAtMs;
+      for (const m of input.messages) {
+        if (m.role === "tool") continue;
+        stmt.run(m.id, input.id, m.role, m.content, m.receiptsJson ?? null, m.createdAtMs);
+        if (m.createdAtMs > maxTs) maxTs = m.createdAtMs;
+      }
+      this.deps.db
+        .prepare("UPDATE conversations SET updated_at_ms = MAX(updated_at_ms, ?) WHERE id = ?")
+        .run(maxTs, input.id);
+      conv = this.get(input.id)!;
+    }
+    return conv;
   }
 
   getMessages(conversationId: string): ConversationMessage[] {

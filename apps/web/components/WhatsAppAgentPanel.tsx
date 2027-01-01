@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Patient, TurnMutationReceipt } from "@analu/core/browser";
-import { WhatsAppComposer } from "./WhatsAppComposer";
+import { WhatsAppComposer, type ComposerMode } from "./WhatsAppComposer";
 import { WhatsAppHeader } from "./WhatsAppHeader";
 import { WhatsAppInboxList, type InboxFilter } from "./WhatsAppInboxList";
 import { WhatsAppMessageList } from "./WhatsAppMessageList";
@@ -20,7 +20,7 @@ interface ApiMessage {
   id: string;
   role: "user" | "assistant" | "staff" | "system" | "tool";
   content: string;
-  receiptsJson: string | null;
+  receiptsJson?: string | null;
   createdAtMs: number;
 }
 
@@ -36,62 +36,84 @@ function toBubbles(rows: ApiMessage[]): ChatBubble[] {
     });
 }
 
+function buildSync(conv: InboxConversationDTO, msgs: ChatBubble[]) {
+  return {
+    clinicId: conv.clinicId,
+    patientId: conv.patientId,
+    status: conv.status,
+    messages: msgs
+      .filter((m) => !m.pending)
+      .slice(-40)
+      .map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        receiptsJson: m.receipts ? JSON.stringify(m.receipts) : null,
+        createdAtMs: m.createdAtMs,
+      })),
+  };
+}
+
 export function WhatsAppAgentPanel({
   clinicId, clinicTimeZone, patients, onMutation, onReceiptClick,
 }: WhatsAppAgentPanelProps) {
   const [conversations, setConversations] = useState<InboxConversationDTO[]>([]);
+  const [threads, setThreads] = useState<Record<string, ChatBubble[]>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [filter, setFilter] = useState<InboxFilter>("all");
-  const [messages, setMessages] = useState<ChatBubble[]>([]);
-  const [simulatingPatient, setSimulatingPatient] = useState(false);
-  const [staffInput, setStaffInput] = useState("");
-  const [patientInput, setPatientInput] = useState("");
-  const [sending, setSending] = useState(false);
+  const [mode, setMode] = useState<ComposerMode>("staff");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const sendingRef = useRef(false);
+
+  const upsertConv = useCallback((updated: InboxConversationDTO) => {
+    setConversations((cur) => [updated, ...cur.filter((c) => c.id !== updated.id)].sort((a, b) => b.updatedAtMs - a.updatedAtMs));
+  }, []);
 
   const loadConversations = useCallback(async (keepId?: string | null) => {
     try {
       const res = await fetch(`/api/conversations?clinicId=${clinicId}`, { cache: "no-store" });
       if (!res.ok) throw new Error();
       const data = (await res.json()) as { conversations: InboxConversationDTO[] };
-      setConversations(data.conversations);
+      setConversations((cur) => {
+        const merged = new Map<string, InboxConversationDTO>();
+        for (const c of data.conversations) merged.set(c.id, c);
+        for (const c of cur) if (c.clinicId === clinicId && !merged.has(c.id)) merged.set(c.id, c);
+        return [...merged.values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      });
       setSelectedId((cur) => {
         const target = keepId !== undefined ? keepId : cur;
         if (target && data.conversations.some((c) => c.id === target)) return target;
-        return data.conversations[0]?.id ?? null;
+        return cur ?? data.conversations[0]?.id ?? null;
       });
     } catch {
       setErrorMsg("Não foi possível carregar as conversas.");
     }
   }, [clinicId]);
 
-  const loadMessages = useCallback(async (convId: string) => {
-    try {
-      const res = await fetch(`/api/conversations/${convId}`, { cache: "no-store" });
-      if (!res.ok) throw new Error();
-      const data = (await res.json()) as { messages: ApiMessage[] };
-      setMessages(toBubbles(data.messages));
-    } catch {
-      setErrorMsg("Falha ao carregar o histórico da conversa.");
-    }
-  }, []);
-
   useEffect(() => {
-    setErrorMsg(null); setSimulatingPatient(false);
+    setErrorMsg(null); setText(""); setMode("staff");
     void loadConversations(null);
   }, [clinicId, loadConversations]);
 
   useEffect(() => {
-    if (!selectedId) { setMessages([]); return; }
-    void loadMessages(selectedId);
-  }, [selectedId, loadMessages]);
+    if (!selectedId || threads[selectedId]) return;
+    fetch(`/api/conversations/${selectedId}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((data: { messages: ApiMessage[] }) => {
+        setThreads((cur) => (cur[selectedId] ? cur : { ...cur, [selectedId]: toBubbles(data.messages) }));
+      })
+      .catch(() => setErrorMsg("Falha ao carregar o histórico da conversa."));
+  }, [selectedId, threads]);
+
+  const active = conversations.find((c) => c.id === selectedId) ?? null;
+  const messages = selectedId ? (threads[selectedId] ?? []) : [];
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages]);
-
-  const active = conversations.find((c) => c.id === selectedId) ?? null;
+  }, [messages.length, selectedId]);
 
   const handleStartNew = async (patientId: string) => {
     setErrorMsg(null);
@@ -102,88 +124,74 @@ export function WhatsAppAgentPanel({
         body: JSON.stringify({ clinicId, patientId, channel: "whatsapp" }),
       });
       if (!res.ok) throw new Error();
-      const data = (await res.json()) as { id: string };
-      await loadConversations(data.id);
+      const data = (await res.json()) as { conversation: InboxConversationDTO; messages: ApiMessage[] };
+      upsertConv(data.conversation);
+      setThreads((cur) => ({ ...cur, [data.conversation.id]: toBubbles(data.messages) }));
+      setSelectedId(data.conversation.id);
     } catch {
       setErrorMsg("Não foi possível iniciar a conversa.");
     }
   };
 
-  const handleClaim = async () => {
-    if (!active) return;
-    setErrorMsg(null);
+  const toggleStatus = async (target: "handoff" | "return-to-ai") => {
+    if (!active || sendingRef.current) return;
+    sendingRef.current = true; setBusy(true); setErrorMsg(null);
     try {
-      const res = await fetch(`/api/conversations/${active.id}/handoff`, {
+      const res = await fetch(`/api/conversations/${active.id}/${target}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ reason: "Assumida pela recepção" }),
+        body: JSON.stringify({
+          reason: target === "handoff" ? "Pausada pela recepção" : undefined,
+          sync: buildSync(active, messages),
+        }),
       });
       if (!res.ok) throw new Error();
-      await Promise.all([loadConversations(active.id), loadMessages(active.id)]);
+      const data = (await res.json()) as { conversation: InboxConversationDTO; messages: ApiMessage[] };
+      upsertConv(data.conversation);
+      setThreads((cur) => ({ ...cur, [active.id]: toBubbles(data.messages) }));
+      if (target === "handoff") setMode("staff");
     } catch {
-      setErrorMsg("Não foi possível assumir a conversa.");
+      setErrorMsg(target === "handoff" ? "Não foi possível pausar a IA." : "Não foi possível ativar a IA.");
+    } finally {
+      sendingRef.current = false; setBusy(false);
     }
   };
 
-  const handleReturnToAi = async () => {
-    if (!active) return;
-    setErrorMsg(null);
-    try {
-      const res = await fetch(`/api/conversations/${active.id}/return-to-ai`, { method: "POST" });
-      if (!res.ok) throw new Error();
-      await Promise.all([loadConversations(active.id), loadMessages(active.id)]);
-    } catch {
-      setErrorMsg("Não foi possível devolver a conversa para a assistente.");
-    }
-  };
+  const handleSend = async () => {
+    const content = text.trim();
+    if (!active || !content || sendingRef.current) return;
+    const convId = active.id;
+    const isPatient = mode === "patient";
+    if (!isPatient && active.status !== "handoff_human") return;
 
-  const handleSendStaff = async () => {
-    const text = staffInput.trim();
-    if (!active || active.status !== "handoff_human" || !text || sending) return;
     const tempId = `tmp-${Date.now()}`;
-    setStaffInput(""); setErrorMsg(null); setSending(true);
-    setMessages((cur) => [...cur, { id: tempId, role: "staff", content: text, pending: true, createdAtMs: Date.now() }]);
+    const optimistic: ChatBubble = { id: tempId, role: isPatient ? "user" : "staff", content, pending: true, createdAtMs: Date.now() };
+    const syncPayload = buildSync(active, messages);
+    sendingRef.current = true; setBusy(true); setText(""); setErrorMsg(null);
+    setThreads((cur) => ({ ...cur, [convId]: [...(cur[convId] ?? []), optimistic] }));
+
     try {
-      const res = await fetch(`/api/conversations/${active.id}/staff-messages`, {
+      const url = isPatient ? `/api/conversations/${convId}/messages?envelope=1` : `/api/conversations/${convId}/staff-messages`;
+      const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: text }),
+        body: JSON.stringify({ content, sync: syncPayload }),
       });
       if (!res.ok) {
-        setMessages((cur) => cur.filter((m) => m.id !== tempId));
-        setErrorMsg("Não foi possível enviar a resposta.");
+        setThreads((cur) => ({ ...cur, [convId]: (cur[convId] ?? []).filter((m) => m.id !== tempId) }));
+        const err = (await res.json().catch(() => ({}))) as { message?: string };
+        setErrorMsg(err.message ?? "Não foi possível enviar a mensagem.");
         return;
       }
-      await Promise.all([loadConversations(active.id), loadMessages(active.id)]);
+      const data = (await res.json()) as { conversation: InboxConversationDTO; messages: ApiMessage[]; receipts?: TurnMutationReceipt[] };
+      upsertConv(data.conversation);
+      setThreads((cur) => ({ ...cur, [convId]: toBubbles(data.messages) }));
+      if (data.receipts?.some((r) => r.ok && r.action !== "QUERY" && r.action !== "HANDOFF")) await onMutation();
     } catch {
-      setMessages((cur) => cur.filter((m) => m.id !== tempId));
-      setErrorMsg("Falha de conexão ao enviar resposta.");
+      setThreads((cur) => ({ ...cur, [convId]: (cur[convId] ?? []).filter((m) => m.id !== tempId) }));
+      setErrorMsg("Falha de conexão ao enviar mensagem.");
     } finally {
-      setSending(false);
-    }
-  };
-
-  const handleSendAsPatient = async () => {
-    const text = patientInput.trim();
-    if (!active || !text || sending) return;
-    setPatientInput(""); setErrorMsg(null); setSending(true);
-    try {
-      const res = await fetch(`/api/conversations/${active.id}/messages`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ content: text }),
-      });
-      if (res.status !== 204 && !res.ok) {
-        setErrorMsg("Erro ao simular mensagem do paciente.");
-        return;
-      }
-      const payload = res.status === 200 ? ((await res.json()) as { receipts?: TurnMutationReceipt[] }) : null;
-      await Promise.all([loadConversations(active.id), loadMessages(active.id)]);
-      if (payload?.receipts?.some((r) => r.ok && r.action !== "QUERY" && r.action !== "HANDOFF")) await onMutation();
-    } catch {
-      setErrorMsg("Falha de conexão ao simular mensagem.");
-    } finally {
-      setSending(false);
+      sendingRef.current = false; setBusy(false);
     }
   };
 
@@ -202,11 +210,9 @@ export function WhatsAppAgentPanel({
           <>
             <WhatsAppHeader
               status={active.status === "handoff_human" ? "handoff_human" : "active"}
-              patientName={active.patientName} patientPhone={active.patientPhone}
-              simulatingPatient={simulatingPatient}
-              onToggleSimulatePatient={() => setSimulatingPatient((v) => !v)}
-              onClaimConversation={() => void handleClaim()}
-              onReturnToAi={() => void handleReturnToAi()}
+              patientName={active.patientName} patientPhone={active.patientPhone} busy={busy}
+              onClaimConversation={() => void toggleStatus("handoff")}
+              onReturnToAi={() => void toggleStatus("return-to-ai")}
             />
             {errorMsg ? (
               <div role="alert" className="border-b border-[#8E3B33]/30 bg-[#FDF5F4] px-4 py-2 text-xs text-[#7A312A]">
@@ -219,10 +225,10 @@ export function WhatsAppAgentPanel({
             />
             <WhatsAppComposer
               status={active.status === "handoff_human" ? "handoff_human" : "active"}
-              patientName={active.patientName} simulatingPatient={simulatingPatient}
-              staffInput={staffInput} patientInput={patientInput} sending={sending}
-              onStaffInputChange={setStaffInput} onPatientInputChange={setPatientInput}
-              onSendStaff={() => void handleSendStaff()} onSendAsPatient={() => void handleSendAsPatient()}
+              patientName={active.patientName} mode={mode} text={text} sending={busy}
+              onModeChange={setMode} onTextChange={setText}
+              onSend={() => void handleSend()}
+              onClaimConversation={() => void toggleStatus("handoff")}
             />
           </>
         ) : (

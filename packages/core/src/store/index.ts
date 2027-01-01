@@ -175,7 +175,8 @@ export class AnaluStore {
   getConversation(id: string): Conversation | null { return this.conversationsRepo.get(id); }
   listConversations(clinicId?: string): Conversation[] { return this.conversationsRepo.list(clinicId); }
   setConversationStatus(id: string, status: ConversationStatus, handoffReason: string | null = null): Conversation { return this.conversationsRepo.setStatus(id, status, handoffReason); }
-  addMessage(input: { conversationId: string; role: MessageRole; content: string; toolName?: string | null; toolPayload?: unknown; receipts?: unknown; createdAtMs?: number }): ConversationMessage { return this.conversationsRepo.addMessage(input); }
+  addMessage(input: { id?: string; conversationId: string; role: MessageRole; content: string; toolName?: string | null; toolPayload?: unknown; receipts?: unknown; createdAtMs?: number }): ConversationMessage { return this.conversationsRepo.addMessage(input); }
+  syncConversationSnapshot(input: { id: string; clinicId: string; patientId: string; status?: ConversationStatus; messages?: Array<{ id: string; role: MessageRole; content: string; receiptsJson?: string | null; createdAtMs: number }> }): Conversation { return this.conversationsRepo.syncSnapshot(input); }
   getMessages(conversationId: string): ConversationMessage[] { return this.conversationsRepo.getMessages(conversationId); }
   claimWebhookId(webhookId: string): boolean { return this.conversationsRepo.claimWebhookId(webhookId); }
   close(): void { this.db.close(); }

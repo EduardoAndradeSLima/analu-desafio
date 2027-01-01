@@ -159,6 +159,11 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   await expect(tablist.getByRole("tab", { name: "Equipe" })).toBeVisible();
   await expect(tablist.getByRole("tab", { name: "Assistente" })).toBeVisible();
 
+  // Test "Usar IA para responder" on a conversation that started with the team (Rafael Barbosa)
+  await inbox.getByRole("button", { name: /Rafael Barbosa/i }).click();
+  await page.getByRole("button", { name: "Usar IA para responder" }).click();
+  await expect(page.getByRole("button", { name: "Pausar IA e assumir" })).toBeVisible();
+
   // Select Aline Duarte (owned by assistant) -> staff composer MUST be locked
   await inbox.getByRole("button", { name: /Aline Duarte/i }).click();
   await expect(page.getByRole("textbox", { name: "Resposta da recepção" })).toBeDisabled();
@@ -167,8 +172,8 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   const severeWa = axeWa.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
   expect(severeWa, JSON.stringify(severeWa, null, 2)).toEqual([]);
 
-  // Open explicit "Enviar mensagem como paciente" bar and book live
-  await page.getByRole("button", { name: "Enviar mensagem como paciente" }).click();
+  // Switch sender in footer composer to "Cliente (simular)" and send with ENTER key
+  await page.getByRole("button", { name: "Cliente (simular)" }).click();
   const freeDateLabel = await page.evaluate(() => {
     const now = new Date();
     for (let i = 14; i <= 24; i += 1) {
@@ -181,8 +186,9 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
     return "15/01";
   });
 
-  await page.getByLabel(/Simular mensagem de Aline Duarte/i).fill(`Quero marcar consulta com Dra. Camila Duarte no dia ${freeDateLabel} às 10h`);
-  await page.getByRole("button", { name: "Enviar como paciente" }).click();
+  const simInput = page.getByRole("textbox", { name: /Simular mensagem de Aline Duarte/i });
+  await simInput.fill(`Quero marcar consulta com Dra. Camila Duarte no dia ${freeDateLabel} às 10h`);
+  await simInput.press("Enter");
 
   const receiptBtn = page.getByRole("button", { name: /Ver na agenda/i });
   await expect(receiptBtn).toBeVisible();
@@ -192,16 +198,16 @@ test("weekly grid real drag-and-drop success, WhatsApp live booking + receipt + 
   await expect(page.getByRole("heading", { name: "Agenda", exact: true })).toBeVisible();
   await expect(page.locator('[data-testid^="appointment-row-"]').first()).toBeVisible();
 
-  // Switch back to WhatsApp, claim conversation, send real staff reply & return to assistant
+  // Switch back to WhatsApp, pause AI, send staff reply with ENTER & reactivate AI
   await nav.getByRole("button", { name: "WhatsApp" }).click();
-  await page.getByRole("button", { name: "Assumir conversa" }).click();
+  await page.getByRole("button", { name: "Pausar IA e assumir" }).click();
   const staffInput = page.getByRole("textbox", { name: "Resposta da recepção" });
   await expect(staffInput).toBeEnabled();
   await staffInput.fill("Perfeito, Aline! Qualquer dúvida estamos por aqui.");
-  await page.getByRole("button", { name: "Enviar resposta da recepção" }).click();
+  await staffInput.press("Enter");
   await expect(page.getByText("Perfeito, Aline! Qualquer dúvida estamos por aqui.").last()).toBeVisible();
-  await page.getByRole("button", { name: "Devolver para assistente" }).click();
-  await expect(page.getByRole("button", { name: "Assumir conversa" })).toBeVisible();
+  await page.getByRole("button", { name: "Usar IA para responder" }).click();
+  await expect(page.getByRole("button", { name: "Pausar IA e assumir" })).toBeVisible();
 
   // Mobile 375px check with zero horizontal overflow & centered active day
   await page.setViewportSize({ width: 375, height: 812 });

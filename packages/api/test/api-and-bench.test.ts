@@ -148,6 +148,26 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     });
     assert.equal(activeAgain.status, 200);
 
+    // Simulate two separate serverless SQLite instances sharing no /tmp state
+    const storeB = new AnaluStore({ dbPath: ":memory:", now: () => nowMs });
+    const appB = createApp({ store: storeB, now: () => nowMs });
+    const syncPayload = {
+      clinicId: "clinic-sp",
+      patientId: "pat-01",
+      status: "handoff_human",
+      messages: [{ id: "m-sync-1", role: "user", content: "Oi, estou no container A", createdAtMs: nowMs - 1000 }],
+    };
+    const syncReturn = await appB.request("/api/conversations/conv-ephemeral-x/return-to-ai", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ sync: syncPayload }),
+    });
+    assert.equal(syncReturn.status, 200);
+    const srJson = (await syncReturn.json()) as { conversation: { status: string }; messages: Array<{ id: string }> };
+    assert.equal(srJson.conversation.status, "active");
+    assert.ok(srJson.messages.some((m) => m.id === "m-sync-1"));
+
+    storeB.close();
     store.close();
   });
 });

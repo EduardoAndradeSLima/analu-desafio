@@ -3,6 +3,19 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { runAgentTurn } from "../agent/loop.js";
 
+const SyncSnapshotSchema = z.object({
+  clinicId: z.string().min(1),
+  patientId: z.string().min(1),
+  status: z.enum(["active", "handoff_human", "resolved"]).optional(),
+  messages: z.array(z.object({
+    id: z.string().min(1),
+    role: z.enum(["user", "assistant", "staff", "system"]),
+    content: z.string(),
+    receiptsJson: z.string().nullable().optional(),
+    createdAtMs: z.number(),
+  })).max(80).optional(),
+});
+
 const CreateConversationSchema = z.object({
   id: z.string().min(1).optional(),
   clinicId: z.string().min(1).optional(),
@@ -14,10 +27,12 @@ const PostMessageSchema = z.object({
   content: z.string().min(1).max(2000).optional(),
   text: z.string().min(1).max(2000).optional(),
   webhookId: z.string().min(1).optional(),
+  sync: SyncSnapshotSchema.optional(),
 });
 
 const HandoffSchema = z.object({
-  reason: z.string().min(2).max(240).default("Transferência manual pela recepção"),
+  reason: z.string().min(2).max(240).default("Pausada pela recepção"),
+  sync: SyncSnapshotSchema.optional(),
 });
 
 function parseReceipts(messages: ReturnType<AnaluStore["getMessages"]>): TurnMutationReceipt[] {
@@ -32,6 +47,27 @@ function parseReceipts(messages: ReturnType<AnaluStore["getMessages"]>): TurnMut
     }
   }
   return all;
+}
+
+function hydrateIfProvided(store: AnaluStore, id: string, sync?: z.infer<typeof SyncSnapshotSchema>): void {
+  if (!sync) return;
+  store.syncConversationSnapshot({ id, ...sync });
+}
+
+function enrichConversation(store: AnaluStore, convId: string) {
+  const conv = store.getConversation(convId)!;
+  const pat = store.getPatients(conv.clinicId).find((p) => p.id === conv.patientId);
+  const messages = store.getMessages(convId);
+  const last = messages.filter((m) => m.role !== "tool").slice(-1)[0] ?? null;
+  return {
+    conversation: {
+      ...conv,
+      patientName: pat?.name ?? conv.patientId,
+      patientPhone: pat?.phone ?? "",
+      lastMessage: last ? { role: last.role, content: last.content, createdAtMs: last.createdAtMs } : null,
+    },
+    messages,
+  };
 }
 
 export function createConversationRoutes(store: AnaluStore, nowFn: () => number) {
@@ -60,24 +96,26 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     const raw = await c.req.json().catch(() => ({}));
     const body = CreateConversationSchema.parse(raw);
     const conv = store.createConversation(body);
-    return c.json({ conversation: conv, id: conv.id }, 201);
+    return c.json({ ...enrichConversation(store, conv.id), id: conv.id }, 201);
   };
 
   const getConv = (c: Context) => {
     const id = c.req.param("id") ?? "";
-    const conv = store.getConversation(id);
-    if (!conv) throw new DomainError("CONVERSATION_NOT_FOUND", "Conversa não encontrada.", 404);
-    const messages = store.getMessages(id);
-    return c.json({ conversation: conv, messages, receipts: parseReceipts(messages) });
+    if (!store.getConversation(id)) {
+      throw new DomainError("CONVERSATION_NOT_FOUND", "Conversa não encontrada.", 404);
+    }
+    const { conversation, messages } = enrichConversation(store, id);
+    return c.json({ conversation, messages, receipts: parseReceipts(messages) });
   };
 
   const postMessage = async (c: Context) => {
     const id = c.req.param("id") ?? "";
+    const envelope = c.req.query("envelope") === "1";
     const body = PostMessageSchema.parse(await c.req.json());
     const text = (body.content ?? body.text ?? "").trim();
     if (!text) return c.json({ error: "EMPTY_MESSAGE", message: "Mensagem vazia." }, 400);
 
-    // Check conversation existence BEFORE claiming webhookId for idempotency
+    hydrateIfProvided(store, id, body.sync);
     if (!store.getConversation(id)) {
       throw new DomainError("CONVERSATION_NOT_FOUND", "Conversa não encontrada.", 404);
     }
@@ -86,21 +124,28 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
       return c.body(null, 204);
     }
 
-    const result = await runAgentTurn({
-      store,
-      conversationId: id,
-      userText: text,
-      nowMs: nowFn(),
-    });
+    const result = await runAgentTurn({ store, conversationId: id, userText: text, nowMs: nowFn() });
 
     if (result.silenced || result.httpStatus === 204) {
-      return c.body(null, 204);
+      if (!envelope) return c.body(null, 204);
+      const { conversation, messages } = enrichConversation(store, id);
+      return c.json({
+        conversationId: id,
+        conversationStatus: conversation.status,
+        silenced: true,
+        reply: null,
+        toolsCalled: [],
+        receipts: [],
+        conversation,
+        messages,
+      });
     }
 
-    const conv = store.getConversation(id)!;
+    const { conversation, messages } = enrichConversation(store, id);
     return c.json({
       conversationId: id,
-      conversationStatus: conv.status,
+      conversationStatus: conversation.status,
+      silenced: false,
       reply: result.reply,
       toolsCalled: result.toolsCalled,
       receipts: result.receipts,
@@ -108,56 +153,44 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
       blockedHallucination: result.blockedHallucination,
       modelName: result.modelName,
       contextStats: result.contextStats,
+      conversation,
+      messages,
     });
   };
 
   const postStaffMessage = async (c: Context) => {
     const id = c.req.param("id") ?? "";
+    const body = PostMessageSchema.parse(await c.req.json());
+    hydrateIfProvided(store, id, body.sync);
     const conv = store.getConversation(id);
     if (!conv) throw new DomainError("CONVERSATION_NOT_FOUND", "Conversa não encontrada.", 404);
     if (conv.status !== "handoff_human") {
-      throw new DomainError(
-        "CONVERSATION_NOT_CLAIMED",
-        "Assuma a conversa antes de responder pela recepção.",
-        409,
-      );
+      throw new DomainError("CONVERSATION_NOT_CLAIMED", "Pause a IA e assuma a conversa antes de responder pela recepção.", 409);
     }
-    const body = PostMessageSchema.parse(await c.req.json());
     const text = (body.content ?? body.text ?? "").trim();
     if (!text) return c.json({ error: "EMPTY_MESSAGE", message: "Mensagem vazia." }, 400);
-    const message = store.addMessage({
-      conversationId: id,
-      role: "staff",
-      content: text,
-      createdAtMs: nowFn(),
-    });
-    return c.json({ message, conversation: store.getConversation(id)! }, 201);
+    const message = store.addMessage({ conversationId: id, role: "staff", content: text, createdAtMs: nowFn() });
+    return c.json({ message, ...enrichConversation(store, id) }, 201);
   };
 
   const handoffConv = async (c: Context) => {
     const id = c.req.param("id") ?? "";
     const raw = await c.req.json().catch(() => ({}));
     const body = HandoffSchema.parse(raw);
-    const conv = store.setConversationStatus(id, "handoff_human", body.reason);
-    store.addMessage({
-      conversationId: id,
-      role: "system",
-      content: "Atendimento assumido pela recepção.",
-      createdAtMs: nowFn(),
-    });
-    return c.json({ conversation: conv });
+    hydrateIfProvided(store, id, body.sync);
+    store.setConversationStatus(id, "handoff_human", body.reason);
+    store.addMessage({ conversationId: id, role: "system", content: "IA pausada. Atendimento manual pela recepção.", createdAtMs: nowFn() });
+    return c.json(enrichConversation(store, id));
   };
 
-  const returnToAi = (c: Context) => {
+  const returnToAi = async (c: Context) => {
     const id = c.req.param("id") ?? "";
-    const conv = store.setConversationStatus(id, "active", null);
-    store.addMessage({
-      conversationId: id,
-      role: "system",
-      content: "Atendimento devolvido para a assistente.",
-      createdAtMs: nowFn(),
-    });
-    return c.json({ conversation: conv });
+    const raw = await c.req.json().catch(() => ({}));
+    const body = z.object({ sync: SyncSnapshotSchema.optional() }).parse(raw);
+    hydrateIfProvided(store, id, body.sync);
+    store.setConversationStatus(id, "active", null);
+    store.addMessage({ conversationId: id, role: "system", content: "IA ativada para responder automaticamente.", createdAtMs: nowFn() });
+    return c.json(enrichConversation(store, id));
   };
 
   const getOutcome = (c: Context) => {
