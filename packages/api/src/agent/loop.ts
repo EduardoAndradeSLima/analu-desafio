@@ -171,6 +171,14 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   if (!rawReply) rawReply = receipts[receipts.length - 1]?.message ?? "Como posso ajudar com seu agendamento?";
   const verified = verifyReplyAgainstReceipts(rawReply, receipts, clinic.timeZone);
   store.addMessage({ conversationId, role: "assistant", content: verified.safeReply, receipts, createdAtMs: nowMs + stepsUsed + 1 });
+  if (receipts.some((r) => r.action === "HANDOFF" && r.ok)) {
+    store.addMessage({
+      conversationId,
+      role: "system",
+      content: "Conversa transferida para a equipe.",
+      createdAtMs: nowMs + stepsUsed + 2,
+    });
+  }
 
   return {
     silenced: false, httpStatus: 200, reply: verified.safeReply, toolsCalled, receipts,

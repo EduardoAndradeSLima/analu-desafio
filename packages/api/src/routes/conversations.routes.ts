@@ -54,17 +54,48 @@ function hydrateIfProvided(store: AnaluStore, id: string, sync?: z.infer<typeof 
   store.syncConversationSnapshot({ id, ...sync });
 }
 
+function computeAwaitingHumanReply(
+  conv: { status: string; handoffAtMs: number | null },
+  messages: ReturnType<AnaluStore["getMessages"]>,
+): boolean {
+  if (conv.status !== "handoff_human") return false;
+  let lastStaffIdx = -1;
+  let lastStaffTs = -1;
+  let lastUserIdx = -1;
+  let lastHandoffSystemIdx = -1;
+  for (let i = 0; i < messages.length; i += 1) {
+    const m = messages[i]!;
+    if (m.role === "staff") {
+      lastStaffIdx = i;
+      lastStaffTs = m.createdAtMs;
+    } else if (m.role === "user") {
+      lastUserIdx = i;
+    } else if (m.role === "system" && /transferida|encaminhado|pausada/i.test(m.content)) {
+      lastHandoffSystemIdx = i;
+    }
+  }
+  if (lastStaffIdx === -1) return true;
+  if (lastUserIdx > lastStaffIdx || lastHandoffSystemIdx > lastStaffIdx) return true;
+  return conv.handoffAtMs !== null && lastStaffTs < conv.handoffAtMs;
+}
+
+function pickPreviewMessage(messages: ReturnType<AnaluStore["getMessages"]>) {
+  const conversational = messages.filter((m) => m.role !== "tool" && m.role !== "system");
+  const last = conversational.slice(-1)[0] ?? messages.filter((m) => m.role !== "tool").slice(-1)[0] ?? null;
+  return last ? { role: last.role, content: last.content, createdAtMs: last.createdAtMs } : null;
+}
+
 function enrichConversation(store: AnaluStore, convId: string) {
   const conv = store.getConversation(convId)!;
   const pat = store.getPatients(conv.clinicId).find((p) => p.id === conv.patientId);
   const messages = store.getMessages(convId);
-  const last = messages.filter((m) => m.role !== "tool").slice(-1)[0] ?? null;
   return {
     conversation: {
       ...conv,
       patientName: pat?.name ?? conv.patientId,
       patientPhone: pat?.phone ?? "",
-      lastMessage: last ? { role: last.role, content: last.content, createdAtMs: last.createdAtMs } : null,
+      awaitingHumanReply: computeAwaitingHumanReply(conv, messages),
+      lastMessage: pickPreviewMessage(messages),
     },
     messages,
   };
@@ -81,12 +112,12 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     const enriched = convs.map((cv) => {
       const pat = patMap.get(cv.patientId);
       const msgs = store.getMessages(cv.id);
-      const last = msgs.filter((m) => m.role !== "tool").slice(-1)[0] ?? null;
       return {
         ...cv,
         patientName: pat?.name ?? cv.patientId,
         patientPhone: pat?.phone ?? "",
-        lastMessage: last ? { role: last.role, content: last.content, createdAtMs: last.createdAtMs } : null,
+        awaitingHumanReply: computeAwaitingHumanReply(cv, msgs),
+        lastMessage: pickPreviewMessage(msgs),
       };
     });
     return c.json({ conversations: enriched });
@@ -124,7 +155,10 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
       return c.body(null, 204);
     }
 
-    const result = await runAgentTurn({ store, conversationId: id, userText: text, nowMs: nowFn() });
+    const existingMsgs = store.getMessages(id);
+    const lastTs = existingMsgs.reduce((max, m) => Math.max(max, m.createdAtMs), 0);
+    const turnNowMs = Math.max(nowFn(), lastTs + 1);
+    const result = await runAgentTurn({ store, conversationId: id, userText: text, nowMs: turnNowMs });
 
     if (result.silenced || result.httpStatus === 204) {
       if (!envelope) return c.body(null, 204);
@@ -170,7 +204,9 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     }
     const text = (body.content ?? body.text ?? "").trim();
     if (!text) return c.json({ error: "EMPTY_MESSAGE", message: "Mensagem vazia." }, 400);
-    const message = store.addMessage({ conversationId: id, role: "staff", content: text, createdAtMs: nowFn() });
+    const existingMsgs = store.getMessages(id);
+    const lastTs = existingMsgs.reduce((max, m) => Math.max(max, m.createdAtMs), 0);
+    const message = store.addMessage({ conversationId: id, role: "staff", content: text, createdAtMs: Math.max(nowFn(), lastTs + 1) });
     return c.json({ message, ...enrichConversation(store, id) }, 201);
   };
 

@@ -198,6 +198,49 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     assert.equal(phJson.appointment.id, "appt-ephemeral-1");
     assert.equal(phJson.appointment.startsAtMs, targetMs);
 
+    // AI-initiated handoff appends system message and sets awaitingHumanReply lifecycle
+    const hoCreate = await app.request("/api/conversations", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ clinicId: "clinic-sp", patientId: "pat-03" }),
+    });
+    const hoConvId = ((await hoCreate.json()) as { id: string }).id;
+    const hoTurn = await app.request(`/api/conversations/${hoConvId}/messages?envelope=1`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Quero falar com uma atendente humana da recepção" }),
+    });
+    assert.equal(hoTurn.status, 200);
+    const hoJson = (await hoTurn.json()) as {
+      conversation: { status: string; awaitingHumanReply: boolean };
+      messages: Array<{ role: string; content: string }>;
+    };
+    assert.equal(hoJson.conversation.status, "handoff_human");
+    assert.equal(hoJson.conversation.awaitingHumanReply, true);
+    const lastSys = hoJson.messages[hoJson.messages.length - 1];
+    assert.equal(lastSys?.role, "system");
+    assert.equal(lastSys?.content, "Conversa transferida para a equipe.");
+
+    // Staff reply clears awaitingHumanReply dot
+    const staffReply = await app.request(`/api/conversations/${hoConvId}/staff-messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Oi! Já estou por aqui para te ajudar." }),
+    });
+    assert.equal(staffReply.status, 201);
+    const srConv = ((await staffReply.json()) as { conversation: { awaitingHumanReply: boolean } }).conversation;
+    assert.equal(srConv.awaitingHumanReply, false);
+
+    // New patient message while in handoff_human lights awaitingHumanReply back up
+    const followUp = await app.request(`/api/conversations/${hoConvId}/messages?envelope=1`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Obrigado! Pode me confirmar o endereço?" }),
+    });
+    assert.equal(followUp.status, 200);
+    const fuConv = ((await followUp.json()) as { conversation: { awaitingHumanReply: boolean } }).conversation;
+    assert.equal(fuConv.awaitingHumanReply, true);
+
     storeB.close();
     store.close();
   });

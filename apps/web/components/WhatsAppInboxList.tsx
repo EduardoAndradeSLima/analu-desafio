@@ -108,6 +108,12 @@ export function WhatsAppInboxList({
           visible.map((c) => {
             const isSelected = c.id === selectedId;
             const timeLabel = c.lastMessage ? formatTimeInZone(c.lastMessage.createdAtMs, clinicTimeZone) : "";
+            const needsReply = c.status === "handoff_human" && (c.awaitingHumanReply ?? true);
+            const statusText = needsReply
+              ? "Aguardando resposta"
+              : c.status === "handoff_human"
+                ? "Com a equipe"
+                : "Com a assistente";
             return (
               <button
                 key={c.id}
@@ -117,8 +123,19 @@ export function WhatsAppInboxList({
                   isSelected ? "bg-[#1D6B52] text-white" : "text-[#16211B] hover:bg-[#EAE5DA]/75"
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-xs font-semibold">{c.patientName}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    {needsReply ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid={`pending-dot-${c.id}`}
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isSelected ? "bg-[#F5D0A9] ring-2 ring-white/35" : "bg-[#B8541A]"
+                        }`}
+                      />
+                    ) : null}
+                    <span className="truncate text-xs font-semibold">{c.patientName}</span>
+                  </div>
                   <span className={`shrink-0 text-[10px] tabular-nums ${isSelected ? "text-[#E3F2EC]" : "text-[#5B655E]"}`}>
                     {timeLabel}
                   </span>
@@ -127,7 +144,7 @@ export function WhatsAppInboxList({
                   {c.lastMessage?.content ?? "Sem mensagens ainda"}
                 </p>
                 <p className={`mt-1 text-[10px] font-medium ${isSelected ? "text-white" : c.status === "handoff_human" ? "text-[#844118]" : "text-[#49524C]"}`}>
-                  {c.status === "handoff_human" ? "Com a equipe" : "Com a assistente"}
+                  {statusText}
                 </p>
               </button>
             );

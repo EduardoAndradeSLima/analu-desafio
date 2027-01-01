@@ -34,6 +34,7 @@ export interface InboxConversationDTO {
   patientPhone: string;
   status: "active" | "handoff_human" | "resolved";
   handoffReason: string | null;
+  awaitingHumanReply?: boolean;
   updatedAtMs: number;
   lastMessage: { role: "user" | "assistant" | "staff" | "system"; content: string; createdAtMs: number } | null;
 }
