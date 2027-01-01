@@ -145,6 +145,10 @@ export function buildContext(input: {
         compressedToolMessages += 1;
         return { role: "tool" as const, content: summarizeToolPayload(m.toolName, m.toolPayloadJson, clinic.timeZone), createdAtMs: m.createdAtMs };
       }
+      if (m.role === "staff") {
+        const trimmed = m.content.length > 360 ? `${m.content.slice(0, 357)}...` : m.content;
+        return { role: "assistant" as const, content: `[Recepção] ${trimmed}`, createdAtMs: m.createdAtMs };
+      }
       const trimmed = m.content.length > 360 ? `${m.content.slice(0, 357)}...` : m.content;
       return { role: m.role as "user" | "assistant", content: trimmed, createdAtMs: m.createdAtMs };
     });

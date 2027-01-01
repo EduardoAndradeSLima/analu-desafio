@@ -1,9 +1,12 @@
 import { generateFictionalCpf } from "./cpf.js";
+import { buildSeedConversations } from "./seed-conversations.js";
 import { addDaysToYmd, getDayOfWeekFromYmd, getZonedParts, localDateTimeToUtcMs } from "./timezone.js";
 import type {
   Appointment,
   AppointmentStatus,
   Clinic,
+  Conversation,
+  ConversationMessage,
   OverrideAuditLog,
   Patient,
   Professional,
@@ -51,6 +54,8 @@ export interface SeedBundle {
   patients: Patient[];
   appointments: Appointment[];
   overrideLogs: OverrideAuditLog[];
+  conversations: Conversation[];
+  messages: ConversationMessage[];
 }
 
 export function buildSeedData(nowMs: number = Date.now()): SeedBundle {
@@ -216,5 +221,6 @@ export function buildSeedData(nowMs: number = Date.now()): SeedBundle {
   push("clinic-mao", "pro-helena", "svc-mao-consulta", 18, bd(1, "America/Manaus"), 10, 0, "awaiting_confirmation", undefined, "America/Manaus");
   push("clinic-mao", "pro-helena", "svc-mao-retorno", 19, bd(2, "America/Manaus"), 15, 0, "confirmed", undefined, "America/Manaus");
 
-  return { clinics, professionals, services, blocks, patients, appointments, overrideLogs };
+  const { conversations, messages } = buildSeedConversations(nowMs, patients);
+  return { clinics, professionals, services, blocks, patients, appointments, overrideLogs, conversations, messages };
 }

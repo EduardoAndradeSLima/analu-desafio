@@ -26,13 +26,24 @@ export interface ContextDiffDTO {
   optimizedPreview: string;
 }
 
+export interface InboxConversationDTO {
+  id: string;
+  clinicId: string;
+  patientId: string;
+  patientName: string;
+  patientPhone: string;
+  status: "active" | "handoff_human" | "resolved";
+  handoffReason: string | null;
+  updatedAtMs: number;
+  lastMessage: { role: "user" | "assistant" | "staff" | "system"; content: string; createdAtMs: number } | null;
+}
+
 export interface ChatBubble {
   id: string;
-  role: "user" | "assistant" | "system";
+  role: "user" | "assistant" | "staff" | "system";
   content: string;
-  toolsCalled?: string[];
   receipts?: TurnMutationReceipt[];
-  httpStatus?: number;
+  pending?: boolean;
   createdAtMs: number;
 }
 

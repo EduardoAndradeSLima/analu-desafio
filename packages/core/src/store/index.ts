@@ -128,6 +128,10 @@ export class AnaluStore {
       }
       const oStmt = this.db.prepare(`INSERT INTO override_audit_logs (id, appointment_id, actor, reason, violations_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)`);
       for (const log of bundle.overrideLogs) oStmt.run(log.id, log.appointmentId, log.actor, log.reason, JSON.stringify(log.violations), log.createdAtMs);
+      const convStmt = this.db.prepare(`INSERT INTO conversations (id, clinic_id, patient_id, channel, status, handoff_reason, handoff_at_ms, created_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const cv of bundle.conversations) convStmt.run(cv.id, cv.clinicId, cv.patientId, cv.channel, cv.status, cv.handoffReason, cv.handoffAtMs, cv.createdAtMs, cv.updatedAtMs);
+      const mStmt = this.db.prepare(`INSERT INTO messages (id, conversation_id, role, content, tool_name, tool_payload_json, receipts_json, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (const msg of bundle.messages) mStmt.run(msg.id, msg.conversationId, msg.role, msg.content, msg.toolName, msg.toolPayloadJson, msg.receiptsJson, msg.createdAtMs);
     });
   }
 

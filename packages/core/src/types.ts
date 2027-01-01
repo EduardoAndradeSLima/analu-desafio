@@ -152,7 +152,7 @@ export interface Conversation {
   updatedAtMs: number;
 }
 
-export type MessageRole = "user" | "assistant" | "system" | "tool";
+export type MessageRole = "user" | "assistant" | "staff" | "system" | "tool";
 
 export interface ConversationMessage {
   id: string;

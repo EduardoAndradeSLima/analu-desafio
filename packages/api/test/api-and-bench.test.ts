@@ -92,6 +92,14 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     });
     assert.equal(dup.status, 204);
 
+    // Staff message rejected while AI owns the conversation (409)
+    const staffBlocked = await app.request(`/conversations/${id}/staff-messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Resposta antes de assumir" }),
+    });
+    assert.equal(staffBlocked.status, 409);
+
     // Handoff to human
     const ho = await app.request(`/conversations/${id}/handoff`, {
       method: "POST",
@@ -99,6 +107,14 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
       body: JSON.stringify({ reason: "Solicitado pelo avaliador" }),
     });
     assert.equal(ho.status, 200);
+
+    // Staff message succeeds once clinic owns the conversation (201)
+    const staffOk = await app.request(`/conversations/${id}/staff-messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ content: "Olá! Sou da recepção e vou te ajudar." }),
+    });
+    assert.equal(staffOk.status, 201);
 
     // Subsequent message MUST return 204 (silenced pre-model)
     const silenced = await app.request(`/conversations/${id}/messages`, {

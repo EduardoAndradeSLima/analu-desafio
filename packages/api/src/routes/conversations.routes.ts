@@ -37,8 +37,24 @@ function parseReceipts(messages: ReturnType<AnaluStore["getMessages"]>): TurnMut
 export function createConversationRoutes(store: AnaluStore, nowFn: () => number) {
   const router = new Hono();
 
-  const listConvs = (c: Context) =>
-    c.json({ conversations: store.listConversations(c.req.query("clinicId") || undefined) });
+  const listConvs = (c: Context) => {
+    const clinicFilter = c.req.query("clinicId") || undefined;
+    const convs = store.listConversations(clinicFilter);
+    const patients = store.getPatients(clinicFilter);
+    const patMap = new Map(patients.map((p) => [p.id, p]));
+    const enriched = convs.map((cv) => {
+      const pat = patMap.get(cv.patientId);
+      const msgs = store.getMessages(cv.id);
+      const last = msgs.filter((m) => m.role !== "tool").slice(-1)[0] ?? null;
+      return {
+        ...cv,
+        patientName: pat?.name ?? cv.patientId,
+        patientPhone: pat?.phone ?? "",
+        lastMessage: last ? { role: last.role, content: last.content, createdAtMs: last.createdAtMs } : null,
+      };
+    });
+    return c.json({ conversations: enriched });
+  };
 
   const createConv = async (c: Context) => {
     const raw = await c.req.json().catch(() => ({}));
@@ -95,6 +111,29 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     });
   };
 
+  const postStaffMessage = async (c: Context) => {
+    const id = c.req.param("id") ?? "";
+    const conv = store.getConversation(id);
+    if (!conv) throw new DomainError("CONVERSATION_NOT_FOUND", "Conversa não encontrada.", 404);
+    if (conv.status !== "handoff_human") {
+      throw new DomainError(
+        "CONVERSATION_NOT_CLAIMED",
+        "Assuma a conversa antes de responder pela recepção.",
+        409,
+      );
+    }
+    const body = PostMessageSchema.parse(await c.req.json());
+    const text = (body.content ?? body.text ?? "").trim();
+    if (!text) return c.json({ error: "EMPTY_MESSAGE", message: "Mensagem vazia." }, 400);
+    const message = store.addMessage({
+      conversationId: id,
+      role: "staff",
+      content: text,
+      createdAtMs: nowFn(),
+    });
+    return c.json({ message, conversation: store.getConversation(id)! }, 201);
+  };
+
   const handoffConv = async (c: Context) => {
     const id = c.req.param("id") ?? "";
     const raw = await c.req.json().catch(() => ({}));
@@ -103,7 +142,7 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     store.addMessage({
       conversationId: id,
       role: "system",
-      content: `Handoff humano ativado: ${body.reason}`,
+      content: "Atendimento assumido pela recepção.",
       createdAtMs: nowFn(),
     });
     return c.json({ conversation: conv });
@@ -115,7 +154,7 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     store.addMessage({
       conversationId: id,
       role: "system",
-      content: "Atendimento devolvido para a IA.",
+      content: "Atendimento devolvido para a assistente.",
       createdAtMs: nowFn(),
     });
     return c.json({ conversation: conv });
@@ -142,6 +181,7 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
     router.post(prefix, createConv);
     router.get(`${prefix}/:id`, getConv);
     router.post(`${prefix}/:id/messages`, postMessage);
+    router.post(`${prefix}/:id/staff-messages`, postStaffMessage);
     router.post(`${prefix}/:id/handoff`, handoffConv);
     router.post(`${prefix}/:id/return-to-ai`, returnToAi);
     router.get(`${prefix}/:id/outcome`, getOutcome);

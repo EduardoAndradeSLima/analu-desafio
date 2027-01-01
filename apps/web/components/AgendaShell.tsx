@@ -124,6 +124,7 @@ export function AgendaShell() {
         <div className={ctrl.activeSection === "whatsapp" ? "p-4 sm:p-6" : "hidden"}>
           <WhatsAppAgentPanel
             clinicId={ctrl.clinicId}
+            clinicTimeZone={ctrl.boot.clinic.timeZone}
             patients={ctrl.boot.patients}
             onMutation={ctrl.loadAppointments}
             onReceiptClick={(r) => { if (r.appointmentId) ctrl.focusAppointment(r.appointmentId, r.startsAtMs); }}
