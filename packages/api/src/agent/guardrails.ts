@@ -39,6 +39,7 @@ export function verifyReplyAgainstReceipts(
   reply: string,
   receipts: TurnMutationReceipt[],
   timeZone = "America/Sao_Paulo",
+  existingQueryCodes?: Set<string>,
 ): GuardrailCheckResult {
   const normalized = reply.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
@@ -46,6 +47,16 @@ export function verifyReplyAgainstReceipts(
     if (!claim.pattern.test(normalized)) continue;
     const matching = receipts.filter((r) => r.action === claim.kind && r.ok);
     if (matching.length === 0) {
+      // Allow describing existing appointments returned by listar_minhas_consultas in this turn
+      // when only passive status labels ("consulta confirmada/agendada") are used and all #AP- codes match.
+      if (claim.kind === "BOOK" && existingQueryCodes && existingQueryCodes.size > 0) {
+        const activeBookClaim = /\b(consulta\s+(marcada|reservada)|agendamento\s+confirmado|ficou\s+(marcada|agendada|reservada)|marquei\s+|agendei\s+|reservei\s+|coloquei\s+na\s+agenda|horario\s+reservado)\b/i;
+        const mentionedCodes = [...reply.matchAll(/#?(AP-\d{3,6})/gi)].map((m) => m[1]!.toUpperCase());
+        const allCodesVerified = mentionedCodes.length > 0 && mentionedCodes.every((c) => existingQueryCodes.has(c));
+        if (!activeBookClaim.test(normalized) && allCodesVerified) {
+          continue;
+        }
+      }
       const failed = receipts.find((r) => r.action === claim.kind && !r.ok);
       if (claim.kind === "HANDOFF" && !failed) {
         return {

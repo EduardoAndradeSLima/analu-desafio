@@ -191,7 +191,17 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   }
 
   if (!rawReply) rawReply = receipts[receipts.length - 1]?.message ?? "Como posso ajudar com seu agendamento?";
-  const verified = verifyReplyAgainstReceipts(rawReply, receipts, clinic.timeZone);
+  const existingQueryCodes = new Set<string>();
+  for (const tr of toolResults) {
+    if (tr.name !== "listar_minhas_consultas" || !tr.ok) continue;
+    const list = tr.data.appointments as Array<{ code?: string }> | undefined;
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        if (item?.code) existingQueryCodes.add(item.code.toUpperCase());
+      }
+    }
+  }
+  const verified = verifyReplyAgainstReceipts(rawReply, receipts, clinic.timeZone, existingQueryCodes);
   store.addMessage({ conversationId, role: "assistant", content: verified.safeReply, receipts, createdAtMs: nowMs + stepsUsed + 1 });
   if (receipts.some((r) => r.action === "HANDOFF" && r.ok)) {
     store.addMessage({

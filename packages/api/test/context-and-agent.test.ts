@@ -242,6 +242,24 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
       [],
     );
     assert.equal(phantomHandoff2.blockedHallucination, true);
+
+    // Allow describing existing appointments returned by listar_minhas_consultas when codes match
+    const verifiedList = verifyReplyAgainstReceipts(
+      "Você tem uma consulta confirmada: #AP-103 com Dra. Camila.",
+      [{ action: "QUERY", ok: true, message: "1 consulta(s) ativa(s) encontrada(s)." }],
+      "America/Sao_Paulo",
+      new Set(["AP-103"]),
+    );
+    assert.equal(verifiedList.blockedHallucination, false);
+
+    // Still block if cited #AP code does NOT exist in the query results
+    const fakeList = verifyReplyAgainstReceipts(
+      "Você tem uma consulta confirmada: #AP-999 com Dra. Camila.",
+      [{ action: "QUERY", ok: true, message: "1 consulta(s) ativa(s) encontrada(s)." }],
+      "America/Sao_Paulo",
+      new Set(["AP-103"]),
+    );
+    assert.equal(fakeList.blockedHallucination, true);
     store.close();
   });
 
