@@ -20,6 +20,7 @@ export type LastAssistantAct =
   | "LISTED_SLOTS"
   | "NO_SLOTS_OFFERED_NEXT"
   | "LISTED_MULTI_PRO"
+  | "OFFERED_CLINICAL_HANDOFF"
   | "ASKED_FALLBACK";
 
 export interface PendingState {
@@ -115,11 +116,34 @@ export function extractPendingState(
       }
       const codeMatch = /\b(AP-\d{3,6})\b/i.exec(msg.content);
       if (codeMatch) state.lastAppointmentCode = codeMatch[1]!.toUpperCase();
+      if (/^\[(marcar_consulta|remarcar_consulta|cancelar_consulta)\]\s+OK\b/i.test(msg.content.trim())) {
+        state.pendingAction = null;
+        state.unambiguousSingleSlot = false;
+        state.lastAssistantAct = "NONE";
+        state.listedTimes = [];
+      }
       continue;
     }
 
     if (msg.role === "assistant") {
       const text = msg.content;
+      const textNorm = normalizeText(text);
+      if (
+        textNorm.includes("nao posso orientar sobre medicamentos") &&
+        /(deseja|quer|posso).*(transfer|encaminh|equipe|recepcao|atendente)/.test(textNorm)
+      ) {
+        state.lastAssistantAct = "OFFERED_CLINICAL_HANDOFF";
+        state.consecutiveFallbacks = 0;
+        continue;
+      }
+      if (/\bconsulta\b[^.!?]{0,40}\b(marcada|agendada|remarcada|cancelada)\b/.test(textNorm)) {
+        state.pendingAction = null;
+        state.unambiguousSingleSlot = false;
+        state.lastAssistantAct = "NONE";
+        state.listedTimes = [];
+        state.consecutiveFallbacks = 0;
+        continue;
+      }
       const mentioned = findMentionedPros(text, professionals);
       const isMultiProOverview =
         mentioned.length > 1 &&
@@ -248,15 +272,42 @@ export function planStepZero(params: {
     return { toolCalls: [{ name: "transferir_para_humano", args: { reason: "Possível sinal de urgência clínica relatado pelo paciente" } }] };
   }
   if (analysis.acts.clinicalQuestion >= 0.95) {
-    return { toolCalls: [{ name: "transferir_para_humano", args: { reason: "Dúvida clínica ou sobre medicação requer orientação da equipe" } }] };
+    if (analysis.acts.handoff >= 0.9) {
+      return { toolCalls: [{ name: "transferir_para_humano", args: { reason: "Dúvida clínica ou sobre medicação com pedido de equipe humana" } }] };
+    }
+    return {
+      reply:
+        "Não posso orientar sobre medicamentos ou condutas clínicas por aqui. Deseja que eu transfira seu atendimento para nossa equipe ajudar você?",
+    };
   }
-  if (analysis.acts.handoff >= 0.9 || analysis.acts.frustration >= 0.9) {
+  if (
+    state.lastAssistantAct === "OFFERED_CLINICAL_HANDOFF" &&
+    !analysis.entities.dateYmd &&
+    !analysis.entities.timeHm &&
+    analysis.acts.book < 0.7 &&
+    !/\bnao\b/.test(analysis.normalized) &&
+    (analysis.acts.ackShort >= 0.85 ||
+      analysis.acts.confirmAck >= 0.8 ||
+      /\b(sim|pode|quero|por favor|transferir|transfere)\b/.test(analysis.normalized))
+  ) {
     return {
       toolCalls: [{
         name: "transferir_para_humano",
-        args: { reason: analysis.acts.frustration >= 0.9 ? "Paciente demonstrou insatisfação e requer atenção humana" : "Paciente solicitou atendimento humano" },
+        args: { reason: "Paciente aceitou transferência para equipe após dúvida sobre medicação" },
       }],
     };
+  }
+  if (analysis.acts.handoff >= 0.9 || analysis.acts.frustration >= 0.9) {
+    if (/\bnao\s+(?:precisa\s+)?(?:transferir|encaminhar|humano|atendente)\b/.test(analysis.normalized)) {
+      // Patient explicitly declined transfer; continue handling booking/info normally.
+    } else {
+      return {
+        toolCalls: [{
+          name: "transferir_para_humano",
+          args: { reason: analysis.acts.frustration >= 0.9 ? "Paciente demonstrou insatisfação e requer atenção humana" : "Paciente solicitou atendimento humano" },
+        }],
+      };
+    }
   }
   if (analysis.acts.askProfessionals >= 0.9 && !analysis.entities.dateYmd && !analysis.entities.timeHm) {
     return { reply: renderProfessionalsReply(clinic, professionals, services) };

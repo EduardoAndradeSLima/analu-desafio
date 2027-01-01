@@ -175,7 +175,9 @@ export function analyzeTurn(
   const hasExplicitSpecialtyAsk = /\btem\s+(?:cardiologista|cardio|pediatra|clinico(?:\s+geral)?|dermato(?:logista)?|medico|medica)\b/.test(mainClause);
   const isNegatedCancel = hasNegatedCancel(normalized);
   const asksClinical = /\b(posso tomar|continuo tomando|continuar tomando|parar de tomar|paro de tomar|qual remedio|esse remedio|anticoagulante|antibiotico|dosagem|efeito colateral|o que significa meu exame|sintoma|receita controlada)\b/.test(mainClause);
-  const isThanksOnly = /^(obrigad[oa]|muito obrigad[oa]|valeu|perfeito,? obrigad[oa]|otimo,? obrigad[oa]|ok,? obrigad[oa]|tchau|ate mais|ate logo)[!. ]*$/.test(normalized);
+  const isThanksOnly =
+    /^(?:(?:perfeito|otimo|otima|ok|beleza|blz|certo|maravilha|show|muito|tudo certo|combinado)[,!\s]+)*(?:obrigad[oa]|valeu)(?:[,!\s]+(?:ate\s+(?:la|mais|logo)|tudo\s+(?:certo|otimo|bem)|tchau|tenha um bom dia|bom dia|boa tarde|boa noite))*[!. ]*$/.test(normalized) ||
+    /^(tchau|ate mais|ate logo|ate la)[!. ]*$/.test(normalized);
 
   const hasBookIntent =
     /\b(marcar|marca|marcacao|agendar|agenda|agendamento|quero uma|quero marcar|quero agendar|quero consulta|quero passar|quero um horario|preciso de uma consulta|preciso de|preciso marcar|preciso agendar|gostaria de|reservar|reserva|nova consulta)\b/.test(mainClause) &&
@@ -189,7 +191,12 @@ export function analyzeTurn(
     greeting: /\b(oi|ola|bom dia|boa tarde|boa noite)\b/.test(mainClause) ? 0.6 : 0,
     book: hasBookIntent ? 0.9 : dep.name ? 0.7 : 0,
     listSlots: hasListSlotsIntent ? 0.92 : 0,
-    askDays: isShortDaysQuery || /\b(quais dias|que dias|dias livres|dias disponiveis|dias de atendimento|datas|quais datas|quando tem vaga|quando atende|atende sabado|atende domingo|funcionamento|que horas abre|essa semana|semana que vem)\b/.test(mainClause) ? 0.93 : 0,
+    askDays:
+      isShortDaysQuery ||
+      /\b(quais dias|que dias|dias livres|dias disponiveis|dias de atendimento|datas|quais datas|quando tem vaga|quando atende|atende sabado|atende domingo|funcionamento|que horas abre)\b/.test(mainClause) ||
+      (dateYmd === null && /\b(essa semana|semana que vem)\b/.test(mainClause))
+        ? 0.93
+        : 0,
     askProfessionals:
       /\b(quais profissionais|profissionais|quais medicos|medicos|doutores|doutoras|quem atende|corpo clinico|especialidades|quais especialidades)\b/.test(mainClause) ||
       (hasExplicitSpecialtyAsk && dateYmd === null && timeHm === null)
@@ -208,7 +215,7 @@ export function analyzeTurn(
     emergency: hasUnnegatedEmergency(normalized) ? 1.0 : 0,
     correction: /\b(ops|errei|quis dizer|nao e esse|outro horario|mudei de ideia)\b/.test(normalized) ? 0.86 : 0,
     frustration: /\b(absurdo|pessimo|irritado|demora|nao entende|cansei|ridiculo)\b/.test(normalized) ? 0.9 : 0,
-    thanksOrClose: isThanksOnly ? 0.87 : 0,
+    thanksOrClose: isThanksOnly ? 0.91 : 0,
   };
 
   let primaryAct: AnalyzedTurn["primaryAct"] = "unknown";

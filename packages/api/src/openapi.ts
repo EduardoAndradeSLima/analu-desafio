@@ -76,6 +76,23 @@ export function buildOpenApiSpec() {
         },
       },
       "/api/professionals": { get: { summary: "Profissionais e expedientes", responses: { "200": { description: "OK" } } } },
+      "/professionals/{id}/availability": {
+        get: {
+          summary: "Horários livres de um profissional agrupados por dia no intervalo from–to",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "from", in: "query", required: true, schema: { type: "string", example: "2027-01-04" } },
+            { name: "to", in: "query", required: true, schema: { type: "string", example: "2027-01-08" } },
+            { name: "serviceId", in: "query", schema: { type: "string" } },
+            { name: "durationMin", in: "query", schema: { type: "integer", enum: [15, 30, 60] } },
+          ],
+          responses: {
+            "200": { description: "Disponibilidade agrupada por dia (days e byDate)" },
+            "400": jsonErr("Parâmetros from/to ausentes, inválidos ou intervalo > 62 dias"),
+            "404": jsonErr("Profissional ou serviço não encontrado"),
+          },
+        },
+      },
       "/api/services": { get: { summary: "Serviços e durações (15/30/60 min)", responses: { "200": { description: "OK" } } } },
       "/api/blocks": { get: { summary: "Bloqueios de dia inteiro e meio período", responses: { "200": { description: "OK" } } } },
       "/api/patients": { get: { summary: "Pacientes fictícios da clínica", responses: { "200": { description: "OK" } } } },
@@ -134,6 +151,26 @@ export function buildOpenApiSpec() {
         get: { summary: "Regras do menu de ações para a consulta", responses: { "200": { description: "OK" }, "404": jsonErr("Não encontrada") } },
       },
       "/api/eval/context-diff": { get: { summary: "Comparativo real buildContext vs baseline compacto", responses: { "200": { description: "OK" } } } },
+      "/api/eval/run": {
+        post: {
+          summary: "Executa cenários da suíte eval em banco isolado em memória (retorna uso real de tokens/custo)",
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    scenarioIds: { type: "array", items: { type: "string" } },
+                    strictLlm: { type: "boolean" },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Resultados por cenário e telemetria real" } },
+        },
+      },
       "/conversations": {
         post: { summary: "Cria conversa (analu-bench)", responses: { "201": { description: "Criada" } } },
         get: { summary: "Lista conversas", responses: { "200": { description: "OK" } } },

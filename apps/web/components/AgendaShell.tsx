@@ -93,6 +93,7 @@ export function AgendaShell() {
                 highlightId={ctrl.highlightId}
                 loading={ctrl.loading}
                 onAction={handleMenuAction}
+                onSelectAppointment={(appt) => setRescheduleTarget(appt)}
               />
             ) : (
               <WeeklyCalendarGrid
@@ -105,8 +106,8 @@ export function AgendaShell() {
                 onLockedAppointmentClick={(appt) =>
                   ctrl.showToast(
                     appt.status === "completed"
-                      ? "Consulta já realizada não pode ser movida."
-                      : "Consulta cancelada não pode ser movida.",
+                      ? "Consulta já realizada não pode ser movida ou cancelada."
+                      : "Consulta cancelada.",
                     "info",
                   )
                 }
@@ -151,6 +152,23 @@ export function AgendaShell() {
             { startsAtMs },
             { startsAtMs, endsAtMs: startsAtMs + (appt.endsAtMs - appt.startsAtMs) },
             "Consulta remarcada com sucesso.",
+          )
+        }
+        onCancelAppointment={(appt) => ctrl.handleStatusAction(appt, "cancel")}
+        onUncancelAppointment={(appt, newStartsAtMs) =>
+          ctrl.mutateAppointment(
+            appt.id,
+            newStartsAtMs
+              ? { status: "awaiting_confirmation", startsAtMs: newStartsAtMs }
+              : { status: "awaiting_confirmation" },
+            newStartsAtMs
+              ? {
+                  status: "awaiting_confirmation",
+                  startsAtMs: newStartsAtMs,
+                  endsAtMs: newStartsAtMs + (appt.endsAtMs - appt.startsAtMs),
+                }
+              : { status: "awaiting_confirmation" },
+            "Consulta reativada na agenda.",
           )
         }
       />

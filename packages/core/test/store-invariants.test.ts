@@ -108,4 +108,61 @@ describe("store domain invariants", () => {
     assert.equal(store.getOverrideAuditLogs(enc.id).length, 2);
     store.close();
   });
+
+  it("allows uncancelling to awaiting_confirmation when free, blocks on 409 conflict, and supports uncancelling onto a new slot", () => {
+    const nowMs = localDateTimeToUtcMs("2026-06-15", 7, 0, "America/Sao_Paulo");
+    const store = new AnaluStore({ dbPath: ":memory:", now: () => nowMs });
+    const slotA = localDateTimeToUtcMs("2026-06-24", 9, 0, "America/Sao_Paulo");
+    const slotB = localDateTimeToUtcMs("2026-06-24", 11, 0, "America/Sao_Paulo");
+
+    const appt = store.createAppointment({
+      clinicId: "clinic-sp",
+      professionalId: "pro-camila",
+      serviceId: "svc-consulta",
+      patientId: "pat-01",
+      patientName: "Claudia Ferreira",
+      startsAtMs: slotA,
+    });
+
+    // Cancel releases locks, uncancel in same slot restores status & locks
+    store.updateAppointment(appt.id, { status: "cancelled" });
+    assert.equal(
+      store.db.prepare("SELECT bucket_epoch_min FROM appointment_slot_locks WHERE appointment_id = ?").all(appt.id).length,
+      0,
+    );
+    const restored = store.updateAppointment(appt.id, { status: "awaiting_confirmation" });
+    assert.equal(restored.status, "awaiting_confirmation");
+    assert.equal(
+      store.db.prepare("SELECT bucket_epoch_min FROM appointment_slot_locks WHERE appointment_id = ?").all(appt.id).length,
+      getBucketEpochMinutes(restored.startsAtMs, restored.endsAtMs).length,
+    );
+
+    // Cancel again, let another patient take slotA -> uncancel in place fails with 409
+    store.updateAppointment(appt.id, { status: "cancelled" });
+    store.createAppointment({
+      clinicId: "clinic-sp",
+      professionalId: "pro-camila",
+      serviceId: "svc-consulta",
+      patientId: "pat-02",
+      patientName: "Outro Paciente",
+      startsAtMs: slotA,
+    });
+    assert.throws(
+      () => store.updateAppointment(appt.id, { status: "awaiting_confirmation" }),
+      (err: unknown) => err instanceof DomainError && err.code === "SLOT_CONFLICT" && err.status === 409,
+    );
+
+    // Uncancel directly onto free slotB succeeds and acquires new locks
+    const movedRestored = store.updateAppointment(appt.id, {
+      status: "awaiting_confirmation",
+      startsAtMs: slotB,
+    });
+    assert.equal(movedRestored.status, "awaiting_confirmation");
+    assert.equal(movedRestored.startsAtMs, slotB);
+    assert.equal(
+      store.db.prepare("SELECT bucket_epoch_min FROM appointment_slot_locks WHERE appointment_id = ?").all(appt.id).length,
+      getBucketEpochMinutes(movedRestored.startsAtMs, movedRestored.endsAtMs).length,
+    );
+    store.close();
+  });
 });

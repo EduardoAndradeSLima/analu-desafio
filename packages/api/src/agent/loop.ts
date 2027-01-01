@@ -5,6 +5,14 @@ import { isSilencedAfterHandoff, verifyReplyAgainstReceipts } from "./guardrails
 import { OpenAiCompatModel } from "./openai-compat-model.js";
 import { executeTool, type ToolExecutionResult } from "./tools.js";
 
+export interface ProviderUsageStats {
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+  llmCalls: number;
+}
+
 export interface AgentTurnResult {
   silenced: boolean;
   httpStatus: 200 | 204;
@@ -15,6 +23,7 @@ export interface AgentTurnResult {
   blockedHallucination: boolean;
   modelName: string;
   llmFallbackError?: string | null;
+  providerUsage?: ProviderUsageStats | null;
   contextStats: {
     optimizedTokens: number;
     naiveTokens: number;
@@ -33,6 +42,7 @@ export interface RunAgentTurnInput {
   nowMs?: number;
   maxSteps?: number;
   model?: AgentModel;
+  strictLlm?: boolean;
   contextBudgetTokens?: number;
   includeBaselineStats?: boolean;
 }
@@ -117,6 +127,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   const toolResults: ToolExecutionResult[] = [];
   let activeModel: AgentModel = model;
   let llmFallbackError: string | null = null;
+  let providerUsage: ProviderUsageStats | null = null;
   let rawReply = "";
   let stepsUsed = 0;
 
@@ -134,8 +145,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
     try {
       out = await activeModel.generate(genInput);
     } catch (err) {
-      // Explicit injected models (unit tests) still propagate errors; env-configured LLM falls back cleanly.
-      if (input.model) throw err;
+      // Explicit injected models and strictLlm eval mode propagate errors; production degrades gracefully.
+      if (input.model || input.strictLlm) throw err;
       const envKey = (
         process.env.LLM_API_KEY ??
         process.env.GEMINI_API_KEY ??
@@ -145,6 +156,17 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
       console.warn(`[analu-agent] Fallback para deterministic-clinic-v3: ${llmFallbackError}`);
       activeModel = new DeterministicClinicModel();
       out = await activeModel.generate(genInput);
+    }
+
+    if (out.usage) {
+      if (!providerUsage) {
+        providerUsage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, llmCalls: 0 };
+      }
+      providerUsage.promptTokens += out.usage.promptTokens;
+      providerUsage.completionTokens += out.usage.completionTokens;
+      providerUsage.cachedTokens += out.usage.cachedTokens;
+      providerUsage.totalTokens += out.usage.totalTokens;
+      providerUsage.llmCalls += 1;
     }
 
     if (out.toolCalls && out.toolCalls.length > 0) {
@@ -183,6 +205,6 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   return {
     silenced: false, httpStatus: 200, reply: verified.safeReply, toolsCalled, receipts,
     stepsUsed, blockedHallucination: verified.blockedHallucination, modelName: activeModel.name,
-    llmFallbackError, contextStats,
+    llmFallbackError, providerUsage, contextStats,
   };
 }

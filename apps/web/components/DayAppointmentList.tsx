@@ -20,6 +20,7 @@ interface DayAppointmentListProps {
   highlightId: string | null;
   loading: boolean;
   onAction: (appt: AppointmentDTO, action: MenuActionId) => void;
+  onSelectAppointment?: (appt: AppointmentDTO) => void;
 }
 
 export function DayAppointmentList({
@@ -31,6 +32,7 @@ export function DayAppointmentList({
   highlightId,
   loading,
   onAction,
+  onSelectAppointment,
 }: DayAppointmentListProps) {
   if (loading) {
     return (
@@ -66,13 +68,16 @@ export function DayAppointmentList({
           const startLocal = formatTimeInZone(appt.startsAtMs, displayTimeZone);
           const isHighlighted = highlightId === appt.id || highlightId === appt.code;
 
+          const canOpen = appt.status !== "completed";
+
           return (
             <article
               key={appt.id}
               data-testid={`appointment-row-${appt.code}`}
+              onClick={canOpen ? () => onSelectAppointment?.(appt) : undefined}
               className={`grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-2 px-4 py-3.5 transition-colors hover:bg-[#FDFCF9] sm:flex sm:flex-nowrap sm:gap-x-4 ${
-                isHighlighted ? "animate-highlight-pulse" : ""
-              }`}
+                canOpen ? "cursor-pointer" : ""
+              } ${isHighlighted ? "animate-highlight-pulse" : ""}`}
             >
               <div className="order-1 sm:w-[106px] sm:shrink-0">
                 <div className="tabular-nums text-sm font-semibold text-[#16211B]">
@@ -120,11 +125,13 @@ export function DayAppointmentList({
                 >
                   {STATUS_LABELS[appt.status]}
                 </span>
-                <ActionMenu
-                  appointmentCode={appt.code}
-                  actions={appt.menuActions}
-                  onSelect={(actionId) => onAction(appt, actionId)}
-                />
+                <div onClick={(e) => e.stopPropagation()}>
+                  <ActionMenu
+                    appointmentCode={appt.code}
+                    actions={appt.menuActions}
+                    onSelect={(actionId) => onAction(appt, actionId)}
+                  />
+                </div>
               </div>
             </article>
           );

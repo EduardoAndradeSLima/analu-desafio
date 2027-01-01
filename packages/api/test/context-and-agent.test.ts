@@ -170,6 +170,21 @@ describe("buildContext optimization & NLP intent & guardrails", () => {
     assert.equal(reconstructed.lastAssistantAct, "NO_SLOTS_OFFERED_NEXT");
     assert.equal(reconstructed.lastProId, "pro-rafael");
     assert.equal(reconstructed.nextSuggestedDateYmd, "2027-01-04");
+
+    // Hardcore relative dates: "quinta" vs "quinta que vem", "depois de amanha de manha", "dia 3" on day 28
+    const monJune15 = localDateTimeToUtcMs("2026-06-15", 8, 0, "America/Sao_Paulo");
+    assert.equal(analyzeTurn("Quero horario na quinta", monJune15, "America/Sao_Paulo").entities.dateYmd, "2026-06-18");
+    assert.equal(analyzeTurn("Prefiro na quinta que vem", monJune15, "America/Sao_Paulo").entities.dateYmd, "2026-06-25");
+    assert.equal(analyzeTurn("na quinta da semana que vem", monJune15, "America/Sao_Paulo").entities.dateYmd, "2026-06-25");
+    const afterTomorrow = analyzeTurn("Tem horario depois de amanha de manha?", monJune15, "America/Sao_Paulo");
+    assert.equal(afterTomorrow.entities.dateYmd, "2026-06-17");
+    assert.equal(afterTomorrow.entities.period, "morning");
+
+    const day28June = localDateTimeToUtcMs("2026-06-28", 10, 0, "America/Sao_Paulo");
+    assert.equal(analyzeTurn("Quero marcar dia 3", day28June, "America/Sao_Paulo").entities.dateYmd, "2026-07-03");
+    assert.equal(analyzeTurn("Quero marcar dia 31", day28June, "America/Sao_Paulo").entities.dateYmd, null);
+    const day28Dec = localDateTimeToUtcMs("2026-12-28", 10, 0, "America/Sao_Paulo");
+    assert.equal(analyzeTurn("Quero marcar dia 3", day28Dec, "America/Sao_Paulo").entities.dateYmd, "2027-01-03");
   });
 
   it("blocks a hallucinated model claiming booking succeeded without TurnMutationReceipt ok:true", async () => {

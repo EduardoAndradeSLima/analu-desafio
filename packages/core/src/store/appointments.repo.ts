@@ -230,8 +230,12 @@ export class AppointmentsRepo {
         throw new DomainError("CLINIC_MISMATCH", "Profissional e serviço devem pertencer à mesma clínica.", 422);
       }
       const nextEndsAtMs = nextStartsAtMs + service.durationMin * 60_000;
+      const isUncancel = current.status === "cancelled" && nextStatus === "awaiting_confirmation";
 
-      if (!(isReschedule && current.status === "no_show" && nextStatus === "awaiting_confirmation")) {
+      if (
+        !(isReschedule && current.status === "no_show" && nextStatus === "awaiting_confirmation") &&
+        !isUncancel
+      ) {
         this.assertTransitionAllowed(current, nextStatus, isReschedule, nowMs);
       }
 
@@ -259,6 +263,27 @@ export class AppointmentsRepo {
         }
         if (patch.isOverride) {
           this.writeOverrideLog(current.id, patch.actor ?? "Recepção", overrideReason, explanation.violations, nowMs);
+        }
+      } else if (isUncancel) {
+        // Ignore only past/min-notice so a same-day cancelled appointment can be restored;
+        // still enforce conflicts, blocks, and working hours atomically.
+        const explanation = explainSlot({
+          clinic,
+          professional,
+          service,
+          startsAtMs: nextStartsAtMs,
+          nowMs: Math.min(nowMs, nextStartsAtMs - clinic.minNoticeMin * 60_000 - 60_000),
+          blocks: this.deps.getBlocks(current.clinicId),
+          appointments: this.list({ clinicId: current.clinicId, professionalId: nextProId }),
+          ignoreAppointmentId: current.id,
+        });
+        if (!explanation.available && !isOverride) {
+          const primary = explanation.violations[0]!;
+          throw new DomainError(primary.code, primary.message, primary.code === "SLOT_CONFLICT" ? 409 : 422, explanation.violations);
+        }
+        this.releaseLocks(current.id);
+        if (!isOverride) {
+          this.insertLocksSafe(nextProId, current.id, nextStartsAtMs, nextEndsAtMs, "Este horário já foi ocupado por outra consulta.");
         }
       } else if (nextStatus !== current.status) {
         // Policy: cancelled and no_show release locks immediately; completed keeps locks for historical slot audit.

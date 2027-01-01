@@ -131,7 +131,8 @@ export function WeeklyCalendarGrid({
                   const durMin = Math.max(15, (appt.endsAtMs - appt.startsAtMs) / 60_000);
                   const top = Math.max(2, Math.min(((z.minuteOfDay - START_HOUR * 60) / 60) * HOUR_PX, TOTAL_HEIGHT - 28));
                   const height = Math.max(24, Math.min((durMin / 60) * HOUR_PX - 2, TOTAL_HEIGHT - top));
-                  const canEdit = appt.status !== "cancelled" && appt.status !== "completed";
+                  const canDrag = appt.status !== "cancelled" && appt.status !== "completed";
+                  const canOpen = appt.status !== "completed";
                   const widthPct = 100 / laneCount;
                   const startLabel = formatTimeInZone(appt.startsAtMs, displayTimeZone);
                   const endLabel = formatTimeInZone(appt.endsAtMs, displayTimeZone);
@@ -144,10 +145,14 @@ export function WeeklyCalendarGrid({
                         ? "Cancelada"
                         : null;
                   const tooltip = `${appt.patientName} · ${startLabel}–${endLabel} · ${svcName}${
-                    lockedReason ? ` (${lockedReason} — não pode ser movida)` : ""
+                    appt.status === "completed"
+                      ? " (Realizada — não pode ser movida)"
+                      : appt.status === "cancelled"
+                        ? " (Cancelada — clique para descancelar)"
+                        : ""
                   }`;
                   const activateCard = () => {
-                    if (canEdit) onSelectAppointment(appt);
+                    if (canOpen) onSelectAppointment(appt);
                     else onLockedAppointmentClick?.(appt);
                   };
                   return (
@@ -155,12 +160,12 @@ export function WeeklyCalendarGrid({
                       key={appt.id}
                       role="button"
                       tabIndex={0}
-                      aria-disabled={!canEdit}
-                      draggable={canEdit}
+                      aria-disabled={!canOpen}
+                      draggable={canDrag}
                       data-testid={`grid-card-${appt.code}`}
                       title={tooltip}
                       onDragStart={(ev) => {
-                        if (!canEdit) {
+                        if (!canDrag) {
                           ev.preventDefault();
                           return;
                         }
@@ -186,14 +191,20 @@ export function WeeklyCalendarGrid({
                         width: `calc(${widthPct}% - 4px)`,
                       }}
                       aria-label={`${appt.patientName}, ${startLabel}${
-                        lockedReason ? `, ${lockedReason}, bloqueada para mover` : ". Enter para mover."
+                        appt.status === "completed"
+                          ? ", Realizada, bloqueada para mover"
+                          : appt.status === "cancelled"
+                            ? ", Cancelada. Clique para descancelar."
+                            : ". Clique para gerenciar ou arraste para mover."
                       }`}
                       className={`absolute select-none overflow-hidden rounded border px-1.5 py-0.5 text-left text-[10px] leading-tight transition-opacity ${
                         STATUS_STYLES[appt.status]
                       } ${
-                        canEdit
+                        canDrag
                           ? "cursor-grab hover:ring-1 hover:ring-[#1D6B52] active:cursor-grabbing"
-                          : "cursor-not-allowed opacity-75"
+                          : canOpen
+                            ? "cursor-pointer opacity-80 hover:opacity-100 hover:ring-1 hover:ring-[#5B655E]/50"
+                            : "cursor-not-allowed opacity-75"
                       } ${draggingId === appt.id ? "opacity-40" : ""} ${
                         draggingId ? "pointer-events-none" : ""
                       }`}

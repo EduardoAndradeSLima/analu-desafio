@@ -147,7 +147,7 @@ export const OPENAI_TOOL_DEFINITIONS = [
     function: {
       name: "transferir_para_humano",
       description:
-        "Transfere para a recepção humana SOMENTE quando a ÚLTIMA mensagem do paciente pedir atendente humano, relatar urgência/dúvida sobre medicação ou forte insatisfação. Nunca chame em saudações ('oi') ou pedidos normais de agendamento.",
+        "Transfere para a recepção humana em emergência médica, pedido explícito de atendente humano, forte insatisfação ou após o paciente aceitar uma oferta de transferência (ex.: dúvida sobre medicamentos).",
       parameters: {
         type: "object",
         properties: {

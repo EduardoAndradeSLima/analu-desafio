@@ -2,7 +2,7 @@ import { AnaluStore, localDateTimeToUtcMs } from "@analu/core";
 import { buildContext, buildNaiveContext } from "../agent/context.js";
 import { runScenarioSuite } from "./scenarios.js";
 
-// Referência pública GPT-4o-mini / Gemini Flash equiv.
+// Referência pública GPT-4o-mini / Gemini Flash-Lite equiv.
 const TOKEN_PRICING = {
   inputPer1kUsd: 0.00015,
   outputPer1kUsd: 0.0006,
@@ -14,7 +14,6 @@ function runLongConversationBenchmark(store: AnaluStore, nowMs: number) {
   const services = store.getServices("clinic-sp");
   const conv = store.createConversation({ id: "eval-long-72", clinicId: "clinic-sp", patientId: "pat-01" });
 
-  // 48 messages before a 36h pause + 24 messages in current active session (including verbose tool payloads)
   for (let i = 0; i < 48; i += 1) {
     store.addMessage({
       conversationId: conv.id,
@@ -57,9 +56,12 @@ function runLongConversationBenchmark(store: AnaluStore, nowMs: number) {
 }
 
 async function main() {
+  const hasLlmKey = Boolean(
+    (process.env.LLM_API_KEY ?? process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY)?.trim(),
+  );
   const nowMs = localDateTimeToUtcMs("2026-06-15", 8, 0, "America/Sao_Paulo");
   const store = new AnaluStore({ dbPath: ":memory:", now: () => nowMs });
-  const outcomes = await runScenarioSuite(store, nowMs);
+  const outcomes = await runScenarioSuite(store, nowMs, { strictLlm: hasLlmKey });
   const longBench = runLongConversationBenchmark(store, nowMs);
   store.close();
 
@@ -71,10 +73,14 @@ async function main() {
   const estInOpt = (totalOpt / 1000) * TOKEN_PRICING.inputPer1kUsd;
   const estInNaive = (totalNaive / 1000) * TOKEN_PRICING.inputPer1kUsd;
   const estOut = ((outcomes.length * 60) / 1000) * TOKEN_PRICING.outputPer1kUsd;
+  const totalProvIn = outcomes.reduce((s, o) => s + o.providerPromptTokens, 0);
+  const totalProvOut = outcomes.reduce((s, o) => s + o.providerCompletionTokens, 0);
+  const totalProvCalls = outcomes.reduce((s, o) => s + o.providerLlmCalls, 0);
 
-  console.log(`=== EVAL AGENTE ANALU (${outcomes.length} CENÁRIOS) ===`);
+  console.log(`=== EVAL AGENTE ANALU (${outcomes.length} CENÁRIOS | modo=${hasLlmKey ? "LLM REAL (strictLlm)" : "determinístico offline"}) ===`);
   for (const o of outcomes) {
-    console.log(`[${o.ok ? "PASS" : "FAIL"}] ${o.id} ${o.title} | opt=${o.optimizedTokens} naive=${o.naiveTokens} (${o.reductionPct >= 0 ? "-" : "+"}${Math.abs(o.reductionPct)}%) | ${o.latencyMs}ms`);
+    const provTag = o.providerLlmCalls > 0 ? ` | llm=${o.providerPromptTokens}in/${o.providerCompletionTokens}out` : "";
+    console.log(`[${o.ok ? "PASS" : "FAIL"}] ${o.id} ${o.title} | opt=${o.optimizedTokens} naive=${o.naiveTokens} (${o.reductionPct >= 0 ? "-" : "+"}${Math.abs(o.reductionPct)}%)${provTag} | ${o.latencyMs}ms`);
     if (!o.ok) console.log(`       Detalhe: ${o.detail}`);
   }
   console.log("---------------------------------------");
@@ -82,7 +88,12 @@ async function main() {
   console.log(`Escopo curto (${outcomes.length} cenários, JSON compacto + mesmo paciente): buildContext=${totalOpt} vs naive=${totalNaive} (${avgReduction.toFixed(1)}%)`);
   console.log(`Conversa longa (${longBench.totalMessages} msgs + pausa >24h + 4 tool dumps): buildContext=${longBench.optTokens} vs naive=${longBench.naiveTokens} (-${longBench.reductionPct.toFixed(1)}%, corte>24h=${longBench.droppedByPause} msgs, tools_comprimidas=${longBench.compressedToolMessages})`);
   console.log(`Latência média por cenário: ${avgLatency.toFixed(2)}ms`);
-  console.log(`Custo estimado (input $${TOKEN_PRICING.inputPer1kUsd}/1k, output $${TOKEN_PRICING.outputPer1kUsd}/1k): opt=$${(estInOpt + estOut).toFixed(5)} vs naive=$${(estInNaive + estOut).toFixed(5)}`);
+  if (totalProvCalls > 0) {
+    const provCostUsd = (totalProvIn / 1000) * TOKEN_PRICING.inputPer1kUsd + (totalProvOut / 1000) * TOKEN_PRICING.outputPer1kUsd;
+    console.log(`Uso REAL do provedor (${totalProvCalls} chamadas): prompt=${totalProvIn} completion=${totalProvOut} | custo=$${provCostUsd.toFixed(6)} ($${(provCostUsd / outcomes.length).toFixed(6)}/conversa)`);
+  } else {
+    console.log(`Custo estimado (input $${TOKEN_PRICING.inputPer1kUsd}/1k, output $${TOKEN_PRICING.outputPer1kUsd}/1k): opt=$${(estInOpt + estOut).toFixed(5)} vs naive=$${(estInNaive + estOut).toFixed(5)}`);
+  }
 
   if (passed !== outcomes.length || longBench.reductionPct < 60) process.exitCode = 1;
 }

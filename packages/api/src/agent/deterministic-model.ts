@@ -31,9 +31,17 @@ export interface AgentModelInput {
   toolResults: ToolExecutionResult[];
 }
 
+export interface ProviderTokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  cachedTokens: number;
+  totalTokens: number;
+}
+
 export interface AgentModelOutput {
   toolCalls?: ToolCallRequest[];
   reply?: string;
+  usage?: ProviderTokenUsage;
 }
 
 export interface AgentModel {

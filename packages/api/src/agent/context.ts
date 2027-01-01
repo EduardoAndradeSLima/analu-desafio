@@ -82,14 +82,27 @@ export function buildStaticPrefix(clinic: Clinic, professionals: Professional[],
   ].join("\n");
 }
 
-export function buildRelativeDateTable(nowMs: number, timeZone: string, days = 5): string {
-  const todayYmd = getZonedParts(nowMs, timeZone).ymd;
+export function buildRelativeDateTable(nowMs: number, timeZone: string, days = 14): string {
+  const { ymd: todayYmd, dayOfWeek: todayDow } = getZonedParts(nowMs, timeZone);
+  const todayIso = todayDow === 0 ? 7 : todayDow;
+  const daysToNextMonday = 8 - todayIso;
   return Array.from({ length: days }, (_, i) => {
     const ymd = addDaysToYmd(todayYmd, i);
     const wd = formatWeekdayFullPtBr(getDayOfWeekFromYmd(ymd));
-    const alias = i === 0 ? "hoje" : i === 1 ? "amanhã" : i === 2 ? "depois de amanhã" : wd;
-    return `${alias}: ${ymd} (${formatShortDatePtBr(ymd)}, ${wd})`;
-  }).join("\n");
+    const wdShort = wd.split("-")[0]!;
+    const isNextWeek = i >= daysToNextMonday && i <= daysToNextMonday + 6;
+    const tag =
+      i === 0
+        ? "hoje"
+        : i === 1
+          ? "amanhã"
+          : i === 2
+            ? "depois de amanhã"
+            : isNextWeek
+              ? `${wdShort} que vem`
+              : wdShort;
+    return `${tag}:${ymd}`;
+  }).join(" | ");
 }
 
 function prioritizeAppointments(appointments: Appointment[], nowMs: number, maxAppts: number): Appointment[] {
@@ -130,7 +143,7 @@ export function buildContext(input: {
     `CONVERSA: ${conversation.id} | status=${conversation.status}`,
     `AGORA_CLÍNICA: ${getZonedParts(nowMs, clinic.timeZone).ymd} ${formatTimeInZone(nowMs, clinic.timeZone)} (${clinic.timeZone})`,
     `DATAS_RELATIVAS:`,
-    buildRelativeDateTable(nowMs, clinic.timeZone, 5),
+    buildRelativeDateTable(nowMs, clinic.timeZone, 14),
     `CONSULTAS_DO_PACIENTE:`,
     apptSummary.length > 0 ? apptSummary.join("\n") : "- nenhuma consulta ativa",
   ].join("\n");

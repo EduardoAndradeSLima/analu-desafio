@@ -17,6 +17,14 @@ interface ChatCompletionResponse {
       }>;
     };
   }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    prompt_tokens_details?: {
+      cached_tokens?: number;
+    };
+  };
 }
 
 const GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -31,7 +39,10 @@ const DEPRECATED_GEMINI_MODELS = new Set([
 const RECEPTIONIST_INSTRUCTIONS = [
   "ESTILO DE ATENDIMENTO: Você é a recepcionista da clínica no WhatsApp. Responda em português do Brasil natural, caloroso e direto (1 a 3 frases curtas, sem listas gigantes nem emojis).",
   "ATENDIMENTO ATIVO: Esta conversa está com a IA ativa agora (status=active). NUNCA diga que a conversa já foi transferida, encaminhada ou continua com a recepção humana, exceto se você chamar transferir_para_humano NESTE turno.",
-  "QUANDO TRANSFERIR: Avalie transferir_para_humano APENAS pela ÚLTIMA mensagem do paciente. Só transfira se a última mensagem pedir explicitamente atendente humano/recepção, relatar sintoma de urgência médica, pedir orientação sobre tomar/parar medicamentos ou expressar forte insatisfação. Saudações ('oi', 'olá'), pedidos de horários, médicos, dias, agendamento, remarcação, cancelamento e dúvidas de convênio/preço/endereço DEVEM ser respondidos normalmente por você.",
+  "QUANDO TRANSFERIR: Avalie transferir_para_humano APENAS pela ÚLTIMA mensagem do paciente:",
+  "- Emergência médica (dor no peito, falta de ar intensa, desmaio, sangramento forte), pedido explícito de atendente humano/recepção ou forte insatisfação: chame transferir_para_humano imediatamente.",
+  "- Dúvida sobre medicamentos ou conduta clínica SEM emergência (ex.: 'posso tomar dipirona?', 'continuo tomando anticoagulante?'): diga educadamente que não pode orientar sobre medicamentos ou condutas clínicas e OFEREÇA transferir para a equipe humana (NÃO chame transferir_para_humano antes de o paciente aceitar). Se no turno seguinte ele aceitar ('sim', 'pode', 'quero'), aí chame transferir_para_humano.",
+  "- Se o paciente agradecer após um agendamento ('obrigado', 'perfeito, valeu'), apenas responda cordialmente encerrando — NUNCA chame marcar_consulta de novo.",
   "REGRAS DE VERDADE:",
   "- Antes de sugerir vagas livres, chame listar_horarios (use dateYmd YYYY-MM-DD da tabela DATAS_RELATIVAS).",
   "- Nunca confirme marcação, remarcação, cancelamento ou transferência sem chamar a tool correspondente neste turno e receber ok:true.",
@@ -205,6 +216,18 @@ export class OpenAiCompatModel implements AgentModel {
       throw new Error("Resposta inválida do provedor LLM: campo choices[0].message ausente.");
     }
 
+    const usage = json.usage
+      ? {
+          promptTokens: Number(json.usage.prompt_tokens ?? 0),
+          completionTokens: Number(json.usage.completion_tokens ?? 0),
+          cachedTokens: Number(json.usage.prompt_tokens_details?.cached_tokens ?? 0),
+          totalTokens: Number(
+            json.usage.total_tokens ??
+              Number(json.usage.prompt_tokens ?? 0) + Number(json.usage.completion_tokens ?? 0),
+          ),
+        }
+      : undefined;
+
     if (msg.tool_calls && msg.tool_calls.length > 0) {
       const parsedCalls = [];
       for (const tc of msg.tool_calls) {
@@ -223,9 +246,9 @@ export class OpenAiCompatModel implements AgentModel {
         const validated = TOOL_SCHEMAS[fnName].parse(cleanOptionalArgs(rawArgs)) as Record<string, unknown>;
         parsedCalls.push({ name: fnName, args: validated });
       }
-      return { toolCalls: parsedCalls };
+      return { toolCalls: parsedCalls, usage };
     }
 
-    return { reply: msg.content ?? "" };
+    return { reply: msg.content ?? "", usage };
   }
 }

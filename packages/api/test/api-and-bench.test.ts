@@ -47,6 +47,26 @@ describe("REST API, OpenAPI 3.1 & analu-bench contract", () => {
     );
     assert.equal(badPro.status, 404);
 
+    // Spec route: GET /professionals/:id/availability?from=...&to=... grouped by day
+    const rangeRes = await app.request("/professionals/pro-camila/availability?from=2026-06-22&to=2026-06-24");
+    assert.equal(rangeRes.status, 200);
+    const rJson = (await rangeRes.json()) as {
+      professionalId: string;
+      days: Array<{ date: string; slots: Array<{ time: string }> }>;
+      byDate: Record<string, Array<{ time: string }>>;
+    };
+    assert.equal(rJson.professionalId, "pro-camila");
+    assert.equal(rJson.days.length, 3);
+    assert.equal(rJson.days[0]?.date, "2026-06-22");
+    assert.ok((rJson.byDate["2026-06-22"]?.length ?? 0) > 10);
+
+    const badRange = await app.request("/professionals/pro-camila/availability?from=2026-06-25&to=2026-06-22");
+    assert.equal(badRange.status, 400);
+    const invalidDateRange = await app.request("/professionals/pro-camila/availability?from=2026-02-31&to=2026-03-01");
+    assert.equal(invalidDateRange.status, 400);
+    const missingProRange = await app.request("/professionals/pro-inexistente/availability?from=2026-06-22&to=2026-06-24");
+    assert.equal(missingProRange.status, 404);
+
     // Check non-finite fromMs rejected with 400
     const badFrom = await app.request("/api/appointments?fromMs=abc");
     assert.equal(badFrom.status, 400);

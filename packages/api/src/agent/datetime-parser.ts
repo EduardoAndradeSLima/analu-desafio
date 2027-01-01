@@ -10,17 +10,19 @@ export function isValidCalendarDate(year: number, month: number, day: number): b
   );
 }
 
+const isoDow = (d: number) => (d === 0 ? 7 : d);
+
 export function resolveRelativeDate(normalized: string, nowMs: number, timeZone: string): string | null {
-  const today = getZonedParts(nowMs, timeZone).ymd;
+  const { ymd: today, year: nowYear, month: nowMonth, day: nowDay, dayOfWeek: todayDow } = getZonedParts(nowMs, timeZone);
   if (normalized.includes("depois de amanha")) return addDaysToYmd(today, 2);
   if (normalized.includes("amanha")) return addDaysToYmd(today, 1);
   if (normalized.includes("hoje")) return today;
 
+  // Explicit DD/MM with year rollover
   const dm = /\b(\d{1,2})\/(\d{1,2})\b/.exec(normalized);
   if (dm) {
     const day = Number(dm[1]);
     const month = Number(dm[2]);
-    const nowYear = getZonedParts(nowMs, timeZone).year;
     if (isValidCalendarDate(nowYear, month, day)) {
       let ymd = `${nowYear}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
       if (ymd < today) {
@@ -29,8 +31,22 @@ export function resolveRelativeDate(normalized: string, nowMs: number, timeZone:
       }
       return ymd;
     }
-    // Reject impossible calendar dates like 31/02
     return null;
+  }
+
+  // Day-of-month only (e.g., "dia 3" when today is day 28 -> next month/year)
+  const dayOnly = /\bdia\s+(\d{1,2})\b(?!\s*\/)/.exec(normalized);
+  if (dayOnly) {
+    const dayNum = Number(dayOnly[1]);
+    if (dayNum < 1 || dayNum > 31) return null;
+    if (dayNum >= nowDay) {
+      if (!isValidCalendarDate(nowYear, nowMonth, dayNum)) return null;
+      return `${nowYear}-${String(nowMonth).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+    }
+    const nextMonth = nowMonth === 12 ? 1 : nowMonth + 1;
+    const nextYear = nowMonth === 12 ? nowYear + 1 : nowYear;
+    if (!isValidCalendarDate(nextYear, nextMonth, dayNum)) return null;
+    return `${nextYear}-${String(nextMonth).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
   }
 
   const weekdays: Array<[string, number]> = [
@@ -49,8 +65,20 @@ export function resolveRelativeDate(normalized: string, nowMs: number, timeZone:
     ["sabado", 6],
     ["sab", 6],
   ];
+
+  const daysToNextMonday = 8 - isoDow(todayDow);
+
   for (const [token, targetDow] of weekdays) {
-    if (new RegExp(`\\b${token}\\b`).test(normalized)) {
+    const nextWeekRe = new RegExp(
+      `\\b(?:${token}(?:-feira)?\\s+(?:que\\s+vem|da\\s+semana\\s+que\\s+vem|da\\s+proxima\\s+semana)|proxim[oa]\\s+${token}(?:-feira)?)\\b`,
+    );
+    if (nextWeekRe.test(normalized)) {
+      return addDaysToYmd(today, daysToNextMonday + isoDow(targetDow) - 1);
+    }
+  }
+
+  for (const [token, targetDow] of weekdays) {
+    if (new RegExp(`\\b${token}(?:-feira)?\\b`).test(normalized)) {
       for (let i = 1; i <= 7; i += 1) {
         const candidate = addDaysToYmd(today, i);
         if (getDayOfWeekFromYmd(candidate) === targetDow) return candidate;
@@ -73,7 +101,6 @@ export function extractTimeHm(normalized: string): string | null {
   const hFormat = /\b([01]?\d|2[0-3])\s*(?:h|horas?)\s*([0-5]\d)?\b/.exec(normalized);
   if (hFormat) return `${hFormat[1]!.padStart(2, "0")}:${(hFormat[2] ?? "00").padStart(2, "0")}`;
 
-  // Reject counter phrases such as "as 2 consultas" or "as 3 vezes"
   const asNumRe = new RegExp(`\\bas\\s+([01]?\\d|2[0-3])\\b(?!\\s+${COUNTER_NOUNS}\\b)`);
   const asNum = asNumRe.exec(normalized);
   if (asNum) {

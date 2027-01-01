@@ -5,6 +5,16 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
   transpilePackages: ["@analu/core", "@analu/api"],
   serverExternalPackages: ["node:sqlite", "bun:sqlite"],
+  async rewrites() {
+    return [
+      { source: "/professionals", destination: "/api/professionals" },
+      { source: "/professionals/:path*", destination: "/api/professionals/:path*" },
+      { source: "/appointments", destination: "/api/appointments" },
+      { source: "/appointments/:path*", destination: "/api/appointments/:path*" },
+      { source: "/conversations", destination: "/api/conversations" },
+      { source: "/conversations/:path*", destination: "/api/conversations/:path*" },
+    ];
+  },
   webpack: (config, { isServer }) => {
     if (isServer) {
       config.externals = config.externals || [];

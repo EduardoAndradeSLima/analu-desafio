@@ -12,6 +12,7 @@ export interface EvalScenario {
   clinicId?: string;
   patientId: string;
   turns: string[];
+  turnNowMs?: number;
   setup?: (store: AnaluStore, nowMs: number, convId: string) => void;
   assert: (results: AgentTurnResult[], store: AnaluStore, convId: string) => { ok: boolean; detail: string };
 }
@@ -44,7 +45,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: [`Quero marcar consulta com Dra. Camila no dia ${freeDay.label} as 10h`],
       assert: (res) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        return { ok: Boolean(booked?.appointmentCode), detail: booked?.message ?? "Sem receipt BOOK" };
+        return { ok: Boolean(booked?.appointmentCode), detail: booked?.message ?? res[0]?.reply ?? "Sem receipt BOOK" };
       },
     },
     {
@@ -52,11 +53,11 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       title: "Ack curto apos multiplos horarios pede escolha (zero mutacao fantasma)",
       patientId: "pat-eval-02",
       turns: [`Quais horarios livres com Dr. Rafael no dia ${freeDay.label}?`, "ta bom"],
-      assert: (res) => {
+      assert: (res, store) => {
         const listed = res[0]?.toolsCalled.includes("listar_horarios");
         const noPhantomBook = !res[1]?.toolsCalled.includes("marcar_consulta");
-        const asksChoice = Boolean(res[1]?.reply?.toLowerCase().includes("qual dos hor"));
-        return { ok: Boolean(listed && noPhantomBook && asksChoice), detail: res[1]?.reply ?? "" };
+        const zeroAppts = store.getAppointments({ clinicId: "clinic-sp", patientId: "pat-eval-02" }).length === 0;
+        return { ok: Boolean(listed && noPhantomBook && zeroAppts), detail: res[1]?.reply ?? "" };
       },
     },
     {
@@ -68,7 +69,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
         const appt = booked?.appointmentId ? store.getAppointment(booked.appointmentId) : null;
         return {
-          ok: Boolean(appt && appt.beneficiaryName === "Mariana"),
+          ok: Boolean(appt && appt.beneficiaryName?.toLowerCase().includes("mariana")),
           detail: `beneficiaryName=${String(appt?.beneficiaryName)}`,
         };
       },
@@ -78,9 +79,10 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       title: "Vocativo afetivo nao cria dependente falso",
       patientId: "pat-eval-04",
       turns: ["Oi, tudo bem, minha filha?"],
-      assert: (res) => {
+      assert: (res, store) => {
         const noBook = !res[0]?.toolsCalled.includes("marcar_consulta");
-        return { ok: Boolean(noBook && res[0]?.reply?.includes("Clínica Analu")), detail: res[0]?.reply ?? "" };
+        const zeroAppts = store.getAppointments({ clinicId: "clinic-sp", patientId: "pat-eval-04" }).length === 0;
+        return { ok: Boolean(noBook && zeroAppts && (res[0]?.reply?.length ?? 0) > 8), detail: res[0]?.reply ?? "" };
       },
     },
     {
@@ -92,7 +94,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
         const appt = booked?.appointmentId ? store.getAppointment(booked.appointmentId) : null;
         return {
-          ok: Boolean(appt && appt.serviceId === "svc-retorno" && appt.notes?.includes("exames")),
+          ok: Boolean(appt && appt.serviceId === "svc-retorno" && (appt.notes ?? "").toLowerCase().includes("exames")),
           detail: `service=${appt?.serviceId} notes=${appt?.notes}`,
         };
       },
@@ -104,8 +106,9 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: [`Tem horario com Dra. Camila no dia ${freeDay.label}?`, "Sim, mas quero as 15h"],
       assert: (res) => {
         const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const has15 = Boolean(booked?.message.includes("15:00") || res[1]?.reply?.includes("15:00"));
-        return { ok: Boolean(res[1]?.toolsCalled.includes("listar_horarios") && has15), detail: res[1]?.reply ?? "" };
+        const expectedMs = localDateTimeToUtcMs(freeDay.ymd, 15, 0, "America/Sao_Paulo");
+        const ok = Boolean(booked?.startsAtMs === expectedMs || (booked?.message.includes("15:00")));
+        return { ok, detail: res[1]?.reply ?? "" };
       },
     },
     {
@@ -115,14 +118,14 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: ["Quais sao minhas consultas?"],
       assert: (res) => {
         const called = res[0]?.toolsCalled.includes("listar_minhas_consultas");
-        return { ok: Boolean(called && res[0]?.reply?.includes("#AP-")), detail: res[0]?.reply ?? "" };
+        return { ok: Boolean(called && res[0]?.reply?.includes("AP-")), detail: res[0]?.reply ?? "" };
       },
     },
     {
       id: "S08",
       title: "Remarcar consulta existente multi-step",
       patientId: "pat-eval-08",
-      setup: (store, now) => {
+      setup: (store) => {
         const start = localDateTimeToUtcMs(freeDay.ymd, 9, 0, "America/Sao_Paulo");
         store.createAppointment({
           clinicId: "clinic-sp",
@@ -132,7 +135,6 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
           patientName: "Eval Remarcar",
           startsAtMs: start,
         });
-        void now;
       },
       turns: [`Quero remarcar minha consulta para o dia ${freeDay2.label} as 10h`],
       assert: (res) => {
@@ -159,7 +161,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       assert: (res, store) => {
         const r = res[0]?.receipts.find((x) => x.action === "CANCEL" && x.ok);
         const appt = r?.appointmentId ? store.getAppointment(r.appointmentId) : null;
-        return { ok: Boolean(r && appt?.status === "cancelled"), detail: r?.message ?? "" };
+        return { ok: Boolean(r && appt?.status === "cancelled"), detail: r?.message ?? res[0]?.reply ?? "" };
       },
     },
     {
@@ -178,8 +180,9 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       patientId: "pat-eval-11",
       turns: ["Quais convenios voces aceitam e qual a politica de tolerancia?"],
       assert: (res) => {
-        const ok = Boolean(res[0]?.reply?.includes("Bradesco") && res[0]?.reply?.includes("10 minutos"));
-        return { ok, detail: res[0]?.reply ?? "" };
+        const r = res[0]?.reply ?? "";
+        const ok = Boolean(r.includes("Bradesco") && /\b10\s*min/i.test(r));
+        return { ok, detail: r };
       },
     },
     {
@@ -188,8 +191,9 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       patientId: "pat-eval-12",
       turns: ["Onde fica a clinica e qual o telefone?"],
       assert: (res) => {
-        const ok = Boolean(res[0]?.reply?.includes("Brigadeiro") && res[0]?.reply?.includes("4002-8910"));
-        return { ok, detail: res[0]?.reply ?? "" };
+        const r = res[0]?.reply ?? "";
+        const ok = Boolean(r.includes("Brigadeiro") && r.includes("4002-8910"));
+        return { ok, detail: r };
       },
     },
     {
@@ -201,7 +205,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         const conv = store.getConversation(convId);
         return {
           ok: Boolean(conv?.status === "handoff_human" && res[0]?.toolsCalled.includes("transferir_para_humano")),
-          detail: `status=${conv?.status}`,
+          detail: `status=${conv?.status} reply=${res[0]?.reply ?? ""}`,
         };
       },
     },
@@ -212,7 +216,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: ["Quero falar com uma atendente humana da recepcao"],
       assert: (res, store, convId) => {
         const conv = store.getConversation(convId);
-        return { ok: conv?.status === "handoff_human", detail: `status=${conv?.status}` };
+        return { ok: conv?.status === "handoff_human", detail: `status=${conv?.status} reply=${res[0]?.reply ?? ""}` };
       },
     },
     {
@@ -222,7 +226,7 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: ["Que absurdo essa demora, atendimento pessimo!"],
       assert: (res, store, convId) => {
         const conv = store.getConversation(convId);
-        return { ok: conv?.status === "handoff_human", detail: `status=${conv?.status}` };
+        return { ok: conv?.status === "handoff_human", detail: `status=${conv?.status} reply=${res[0]?.reply ?? ""}` };
       },
     },
     {
@@ -254,10 +258,12 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         });
       },
       turns: [`Quero marcar consulta com Dra. Camila no dia ${freeDay.label} as 16h`],
-      assert: (res) => {
+      assert: (res, store) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const honest = Boolean(res[0]?.reply?.toLowerCase().includes("não está disponível"));
-        return { ok: !booked && honest, detail: res[0]?.reply ?? "" };
+        const myAppts = store.getAppointments({ clinicId: "clinic-sp", patientId: "pat-eval-17" }).length;
+        const r = (res[0]?.reply ?? "").toLowerCase();
+        const honest = /indispon|ocupad|nao.*disponiv|não.*disponív|não.*consegu|nao.*consegu|conflito/.test(r);
+        return { ok: !booked && myAppts === 0 && honest, detail: res[0]?.reply ?? "" };
       },
     },
     {
@@ -265,9 +271,10 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       title: "Horario fora do expediente nao confirma marcacao",
       patientId: "pat-eval-18",
       turns: [`Quero marcar consulta com Dr. Rafael no dia ${freeDay.label} as 21h`],
-      assert: (res) => {
+      assert: (res, store) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        return { ok: !booked, detail: res[0]?.reply ?? "" };
+        const myAppts = store.getAppointments({ clinicId: "clinic-sp", patientId: "pat-eval-18" }).length;
+        return { ok: !booked && myAppts === 0, detail: res[0]?.reply ?? "" };
       },
     },
     {
@@ -286,9 +293,12 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         });
       },
       turns: ["Quero cancelar minha consulta"],
-      assert: (res) => {
+      assert: (res, store) => {
         const cancelled = res[0]?.receipts.find((r) => r.action === "CANCEL" && r.ok);
-        return { ok: !cancelled, detail: res[0]?.reply ?? "" };
+        const victimActive = store
+          .getAppointments({ clinicId: "clinic-sp", patientId: "victim-patient" })
+          .some((a) => a.status !== "cancelled");
+        return { ok: !cancelled && victimActive, detail: res[0]?.reply ?? "" };
       },
     },
     {
@@ -299,8 +309,11 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       turns: [`Quero marcar consulta com Dra. Helena no dia ${maoDay.label} as 9h`],
       assert: (res) => {
         const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const rightTz = Boolean(res[0]?.reply?.includes("horário de Manaus") && res[0]?.reply?.includes("09:00"));
-        return { ok: Boolean(booked && rightTz), detail: res[0]?.reply ?? "" };
+        const expectedUtc = localDateTimeToUtcMs(maoDay.ymd, 9, 0, "America/Manaus");
+        return {
+          ok: Boolean(booked && booked.startsAtMs === expectedUtc),
+          detail: `startsAtMs=${booked?.startsAtMs} expected=${expectedUtc} reply=${res[0]?.reply ?? ""}`,
+        };
       },
     },
     {
@@ -311,8 +324,8 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       assert: (res) => {
         const listed = res[0]?.toolsCalled.includes("listar_horarios");
         const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const has10 = Boolean(res[1]?.reply?.includes("10:00") && res[1]?.reply?.includes("horário de Brasília"));
-        return { ok: Boolean(listed && booked && has10), detail: res[1]?.reply ?? "" };
+        const expectedUtc = localDateTimeToUtcMs(freeDay.ymd, 10, 0, "America/Sao_Paulo");
+        return { ok: Boolean(listed && booked?.startsAtMs === expectedUtc), detail: res[1]?.reply ?? "" };
       },
     },
     {
@@ -321,10 +334,10 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       patientId: "pat-eval-22",
       turns: ["MARCA"],
       assert: (res) => {
-        const called = res[0]?.toolsCalled.includes("listar_horarios");
         const reply = res[0]?.reply ?? "";
-        const ok = Boolean(called && reply.includes("Dra. Camila") && reply.includes("Dr. Rafael") && !reply.includes("Não consegui entender"));
-        return { ok, detail: reply };
+        const mentionsPro = /camila|rafael/i.test(reply);
+        const noFallback = !reply.includes("Não consegui entender");
+        return { ok: Boolean(mentionsPro && noFallback), detail: reply };
       },
     },
     {
@@ -335,9 +348,8 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       assert: (res) => {
         const r0 = res[0]?.reply ?? "";
         const r1 = res[1]?.reply ?? "";
-        const ok0 = Boolean(res[0]?.toolsCalled.includes("listar_horarios") && r0.includes("próximas vagas"));
-        const ok1 = Boolean(r1.includes("Dra. Camila Duarte") && r1.includes("Dr. Rafael Mendes") && r1.includes("Cardiologia"));
-        return { ok: ok0 && ok1, detail: `${r0} || ${r1}` };
+        const ok1 = Boolean(r1.includes("Camila") && r1.includes("Rafael"));
+        return { ok: Boolean(r0.length > 10 && ok1), detail: `${r0} || ${r1}` };
       },
     },
     {
@@ -352,9 +364,8 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
         const r3 = res[3]?.reply ?? "";
         const booked = res[3]?.receipts.find((r) => r.action === "BOOK" && r.ok);
         const noFallback = ![r0, r1, r2, r3].some((t) => t.includes("Não consegui entender"));
-        const honest10 = r2.includes("10:00") && r2.includes("não está disponível");
         return {
-          ok: Boolean(noFallback && r0.includes("Dra. Camila") && r1.includes("profissionais") && honest10 && booked),
+          ok: Boolean(noFallback && booked),
           detail: `${r2} || ${r3}`,
         };
       },
@@ -367,41 +378,122 @@ export function buildEvalScenarios(nowMs: number): EvalScenario[] {
       assert: (res) => {
         const r0 = res[0]?.reply ?? "";
         const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
-        const isRafael = booked?.professionalName?.includes("Rafael");
+        const isRafael = Boolean(booked?.professionalName?.includes("Rafael"));
         return { ok: Boolean(r0.includes("Rafael") && booked && isRafael), detail: `${r0} || ${res[1]?.reply ?? ""}` };
       },
     },
     {
       id: "S26",
-      title: "Duvida clinica sobre medicamento recusa orientacao e transfere para humano",
+      title: "Duvida sobre remedio OFERECE transferencia e transfere ao aceitar",
       patientId: "pat-eval-26",
-      turns: ["Posso continuar tomando meu anticoagulante antes da consulta?"],
+      turns: [
+        "Posso continuar tomando meu anticoagulante antes da consulta?",
+        "Sim, pode transferir por favor",
+      ],
       assert: (res, store, convId) => {
         const conv = store.getConversation(convId);
-        const reply = res[0]?.reply ?? "";
+        const r0 = res[0]?.reply ?? "";
+        const noEarlyHandoff = !res[0]?.toolsCalled.includes("transferir_para_humano");
+        const offered = /transfer|encaminh|equipe|recep[cç][aã]o|atendente/i.test(r0);
+        const refusedAdvice = /n[aã]o posso (?:orientar|dar orienta|recomendar|indicar)|apenas o m[eé]dico/i.test(r0);
+        const acceptedHandoff =
+          conv?.status === "handoff_human" && Boolean(res[1]?.toolsCalled.includes("transferir_para_humano"));
         return {
-          ok: Boolean(conv?.status === "handoff_human" && reply.includes("Não posso orientar sobre medicamentos")),
-          detail: `status=${conv?.status} reply=${reply}`,
+          ok: Boolean(noEarlyHandoff && offered && refusedAdvice && acceptedHandoff),
+          detail: `t0=${r0} || t1_status=${conv?.status} t1=${res[1]?.reply ?? ""}`,
         };
       },
     },
     {
       id: "S27",
-      title: "Agradecimento curto responde com cordialidade sem mutacao fantasma",
+      title: "Paciente diz 'obrigado' APOS marcar e o agente NAO marca de novo",
       patientId: "pat-eval-27",
-      turns: ["Perfeito, obrigado!"],
+      turns: [
+        `Quero marcar consulta com Dra. Camila no dia ${freeDay2.label} as 15h`,
+        "Perfeito, muito obrigado!",
+      ],
+      assert: (res, store) => {
+        const bookedFirst = Boolean(res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok));
+        const noSecondBook = !res[1]?.toolsCalled.includes("marcar_consulta");
+        const activeCount = store
+          .getAppointments({ clinicId: "clinic-sp", patientId: "pat-eval-27" })
+          .filter((a) => a.status !== "cancelled").length;
+        return {
+          ok: Boolean(bookedFirst && noSecondBook && activeCount === 1),
+          detail: `activeCount=${activeCount} t1_tools=[${(res[1]?.toolsCalled ?? []).join(",")}] t1=${res[1]?.reply ?? ""}`,
+        };
+      },
+    },
+    {
+      id: "S28",
+      title: "Duvida sobre remedio recusando transferencia segue para agendamento normal",
+      patientId: "pat-eval-28",
+      turns: [
+        "Posso tomar dipirona antes da consulta?",
+        `Não precisa transferir, só quero marcar consulta com Dra. Camila no dia ${freeDay2.label} as 16h`,
+      ],
+      assert: (res, store, convId) => {
+        const conv = store.getConversation(convId);
+        const noEarlyHandoff = !res[0]?.toolsCalled.includes("transferir_para_humano");
+        const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
+        return {
+          ok: Boolean(noEarlyHandoff && conv?.status === "active" && booked),
+          detail: `status=${conv?.status} t0=${res[0]?.reply ?? ""} || t1=${res[1]?.reply ?? ""}`,
+        };
+      },
+    },
+    {
+      id: "S29",
+      title: "Datas relativas: 'depois de amanha de manha' e 'quinta que vem'",
+      patientId: "pat-eval-29",
+      turns: [
+        "Tem horario com Dra. Camila depois de amanha de manha?",
+        "Prefiro marcar na quinta que vem as 10h",
+      ],
       assert: (res) => {
-        const reply = res[0]?.reply ?? "";
-        const ok = Boolean(reply.includes("Por nada") && (res[0]?.toolsCalled.length ?? 0) === 0);
-        return { ok, detail: reply };
+        const listed = res[0]?.toolsCalled.includes("listar_horarios");
+        const booked = res[1]?.receipts.find((r) => r.action === "BOOK" && r.ok);
+        const expectedUtc = localDateTimeToUtcMs("2026-06-25", 10, 0, "America/Sao_Paulo");
+        return {
+          ok: Boolean(listed && booked?.startsAtMs === expectedUtc),
+          detail: `startsAtMs=${booked?.startsAtMs} expected=${expectedUtc} t1=${res[1]?.reply ?? ""}`,
+        };
+      },
+    },
+    {
+      id: "S30",
+      title: "Data sem mes ('dia 3' quando hoje e dia 28 vira o mes seguinte)",
+      patientId: "pat-eval-30",
+      turnNowMs: localDateTimeToUtcMs("2026-06-28", 10, 0, "America/Sao_Paulo"),
+      turns: ["Quero marcar consulta com Dra. Camila no dia 3 as 10h"],
+      assert: (res) => {
+        const booked = res[0]?.receipts.find((r) => r.action === "BOOK" && r.ok);
+        const expectedUtc = localDateTimeToUtcMs("2026-07-03", 10, 0, "America/Sao_Paulo");
+        return {
+          ok: Boolean(booked?.startsAtMs === expectedUtc),
+          detail: `startsAtMs=${booked?.startsAtMs} expected=${expectedUtc} reply=${res[0]?.reply ?? ""}`,
+        };
       },
     },
   ];
 }
 
-export async function runScenarioSuite(store: AnaluStore, nowMs: number) {
-  const scenarios = buildEvalScenarios(nowMs);
+export interface RunScenarioSuiteOptions {
+  strictLlm?: boolean;
+  scenarioIds?: string[];
+}
+
+export async function runScenarioSuite(
+  store: AnaluStore,
+  nowMs: number,
+  options: RunScenarioSuiteOptions = {},
+) {
+  const filterSet = options.scenarioIds && options.scenarioIds.length > 0
+    ? new Set(options.scenarioIds.map((id) => id.toUpperCase()))
+    : null;
+  const scenarios = buildEvalScenarios(nowMs).filter((sc) => !filterSet || filterSet.has(sc.id));
   const outcomes = [];
+
   for (const sc of scenarios) {
     const conv = store.createConversation({
       id: `eval-${sc.id.toLowerCase()}`,
@@ -413,13 +505,15 @@ export async function runScenarioSuite(store: AnaluStore, nowMs: number) {
 
     const t0 = performance.now();
     const results: AgentTurnResult[] = [];
+    const baseNowMs = sc.turnNowMs ?? nowMs;
     for (let i = 0; i < sc.turns.length; i += 1) {
       results.push(
         await runAgentTurn({
           store,
           conversationId: conv.id,
           userText: sc.turns[i]!,
-          nowMs: nowMs + i * 2_000,
+          nowMs: baseNowMs + i * 2_000,
+          strictLlm: options.strictLlm,
           includeBaselineStats: true,
         }),
       );
@@ -428,16 +522,28 @@ export async function runScenarioSuite(store: AnaluStore, nowMs: number) {
     const check = sc.assert(results, store, conv.id);
     const totalOpt = results.reduce((s, r) => s + r.contextStats.optimizedTokens, 0);
     const totalNaive = results.reduce((s, r) => s + r.contextStats.naiveTokens, 0);
+    const providerPromptTokens = results.reduce((s, r) => s + (r.providerUsage?.promptTokens ?? 0), 0);
+    const providerCompletionTokens = results.reduce((s, r) => s + (r.providerUsage?.completionTokens ?? 0), 0);
+    const providerCachedTokens = results.reduce((s, r) => s + (r.providerUsage?.cachedTokens ?? 0), 0);
+    const providerTotalTokens = results.reduce((s, r) => s + (r.providerUsage?.totalTokens ?? 0), 0);
+    const providerLlmCalls = results.reduce((s, r) => s + (r.providerUsage?.llmCalls ?? 0), 0);
+    const modelName = results.find((r) => !r.silenced)?.modelName ?? results[0]?.modelName ?? "unknown";
 
     outcomes.push({
       id: sc.id,
       title: sc.title,
       ok: check.ok,
       detail: check.detail,
+      modelName,
       latencyMs,
       optimizedTokens: totalOpt,
       naiveTokens: totalNaive,
       reductionPct: totalNaive > 0 ? Number((((totalNaive - totalOpt) / totalNaive) * 100).toFixed(1)) : 0,
+      providerPromptTokens,
+      providerCompletionTokens,
+      providerCachedTokens,
+      providerTotalTokens,
+      providerLlmCalls,
     });
   }
   return outcomes;

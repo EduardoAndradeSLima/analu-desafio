@@ -1,6 +1,19 @@
-import { addDaysToYmd, getZonedParts, type AnaluStore, type ConversationMessage } from "@analu/core";
+import { AnaluStore, addDaysToYmd, getZonedParts, localDateTimeToUtcMs, type ConversationMessage } from "@analu/core";
 import { Hono } from "hono";
+import { z } from "zod";
 import { buildContext, buildNaiveContext } from "../agent/context.js";
+import { runScenarioSuite } from "../eval/scenarios.js";
+
+const EvalRunBodySchema = z.object({
+  scenarioIds: z.array(z.string().min(1)).max(40).optional(),
+  strictLlm: z.boolean().optional(),
+});
+
+// Referência pública Gemini Flash-Lite / GPT-4o-mini equiv.
+const EVAL_PRICING_USD_PER_1K = {
+  input: 0.00015,
+  output: 0.0006,
+};
 
 function buildRepresentativeSample(clinicId: string, nowMs: number, timeZone: string) {
   const sampleDateYmd = addDaysToYmd(getZonedParts(nowMs, timeZone).ymd, 1);
@@ -123,6 +136,42 @@ export function createEvalRoutes(store: AnaluStore, nowFn: () => number) {
       compressedToolMessages: optimized.compressedToolMessages,
       optimizedPreview: `${optimized.staticPrefix}\n\n${optimized.dynamicBlock}\n\n${optimized.messages.map((m) => `${m.role}: ${m.content}`).join("\n")}`,
     });
+  });
+
+  router.post("/api/eval/run", async (c) => {
+    const raw = await c.req.json().catch(() => ({}));
+    const body = EvalRunBodySchema.parse(raw);
+    const evalNowMs = localDateTimeToUtcMs("2026-06-15", 8, 0, "America/Sao_Paulo");
+    const isolatedStore = new AnaluStore({ dbPath: ":memory:", now: () => evalNowMs });
+    try {
+      const outcomes = await runScenarioSuite(isolatedStore, evalNowMs, {
+        strictLlm: body.strictLlm ?? true,
+        scenarioIds: body.scenarioIds,
+      });
+      const passed = outcomes.filter((o) => o.ok).length;
+      const totalPromptTokens = outcomes.reduce((s, o) => s + o.providerPromptTokens, 0);
+      const totalCompletionTokens = outcomes.reduce((s, o) => s + o.providerCompletionTokens, 0);
+      const totalCachedTokens = outcomes.reduce((s, o) => s + o.providerCachedTokens, 0);
+      const totalLlmCalls = outcomes.reduce((s, o) => s + o.providerLlmCalls, 0);
+      const totalLatencyMs = outcomes.reduce((s, o) => s + o.latencyMs, 0);
+      const totalCostUsd =
+        (totalPromptTokens / 1000) * EVAL_PRICING_USD_PER_1K.input +
+        (totalCompletionTokens / 1000) * EVAL_PRICING_USD_PER_1K.output;
+      return c.json({
+        passed,
+        total: outcomes.length,
+        totalLlmCalls,
+        totalPromptTokens,
+        totalCompletionTokens,
+        totalCachedTokens,
+        totalCostUsd: Number(totalCostUsd.toFixed(6)),
+        avgCostPerScenarioUsd: outcomes.length > 0 ? Number((totalCostUsd / outcomes.length).toFixed(6)) : 0,
+        avgLatencyMs: outcomes.length > 0 ? Number((totalLatencyMs / outcomes.length).toFixed(1)) : 0,
+        outcomes,
+      });
+    } finally {
+      isolatedStore.close();
+    }
   });
 
   return router;
