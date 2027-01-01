@@ -19,9 +19,113 @@ interface ChatCompletionResponse {
   }>;
 }
 
+const GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
+
+const RECEPTIONIST_INSTRUCTIONS = [
+  "ESTILO DE ATENDIMENTO: Você é a recepcionista da clínica no WhatsApp. Responda em português do Brasil natural, caloroso e direto (1 a 3 frases curtas, sem listas gigantes nem emojis).",
+  "REGRAS DE VERDADE:",
+  "- Antes de sugerir vagas livres, chame listar_horarios (use dateYmd YYYY-MM-DD da tabela DATAS_RELATIVAS).",
+  "- Nunca confirme marcação, remarcação, cancelamento ou transferência sem chamar a tool correspondente neste turno e receber ok:true.",
+  "- Ao confirmar agendamento ou remarcação, cite apenas o código #AP-..., profissional, data DD/MM e horário inicial HH:MM exatos do recibo.",
+  "- Dúvidas médicas, sobre medicamentos, sintomas graves/urgência, insatisfação ou pedido de atendente: chame transferir_para_humano imediatamente.",
+  "- Se a mensagem for curta ou ambígua (ex.: 'MARCA', 'DIAS', 'pode'), use o contexto recente da conversa e seja proativa com datas/profissionais reais.",
+].join("\n");
+
+export function resolveEndpointAndModel(config: OpenAiCompatConfig): { endpoint: string; model: string } {
+  const isGeminiKey = config.apiKey.startsWith("AIza");
+  const rawBase = config.baseUrl?.trim();
+  const base = (rawBase && rawBase.length > 0 ? rawBase : isGeminiKey ? GEMINI_OPENAI_BASE : "https://api.openai.com/v1").replace(
+    /\/+$/,
+    "",
+  );
+  const isGeminiHost = base.includes("generativelanguage.googleapis.com");
+
+  let endpoint: string;
+  if (isGeminiHost) {
+    endpoint = `${GEMINI_OPENAI_BASE}/chat/completions`;
+  } else if (base.endsWith("/chat/completions")) {
+    endpoint = base;
+  } else {
+    endpoint = `${base}/chat/completions`;
+  }
+
+  const rawModel = config.model?.trim();
+  let model = rawModel && rawModel.length > 0 ? rawModel : isGeminiHost ? "gemini-2.5-flash" : "gpt-4o-mini";
+  if (isGeminiHost && model.startsWith("models/")) {
+    model = model.slice("models/".length);
+  }
+
+  return { endpoint, model };
+}
+
+function cleanOptionalArgs(raw: Record<string, unknown>): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === null || v === "") continue;
+    cleaned[k] = v;
+  }
+  return cleaned;
+}
+
+function buildProviderMessages(input: AgentModelInput): Array<Record<string, unknown>> {
+  const systemContent = [input.built.staticPrefix, input.built.dynamicBlock, RECEPTIONIST_INSTRUCTIONS].join("\n\n");
+  const messages: Array<Record<string, unknown>> = [{ role: "system", content: systemContent }];
+
+  // Find index of the last user message so current-turn tool messages are only
+  // supplied via input.toolResults (avoids duplicate/malformed tool history on Gemini).
+  let lastUserIdx = -1;
+  for (let i = input.built.messages.length - 1; i >= 0; i -= 1) {
+    if (input.built.messages[i]!.role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+
+  const pushMerged = (role: "user" | "assistant", content: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === role) {
+      prev.content = `${String(prev.content)}\n${trimmed}`;
+    } else {
+      messages.push({ role, content: trimmed });
+    }
+  };
+
+  for (let i = 0; i < input.built.messages.length; i += 1) {
+    const m = input.built.messages[i]!;
+    if (m.role === "tool" && i > lastUserIdx) continue;
+    if (m.role === "tool") {
+      pushMerged("assistant", m.content);
+    } else {
+      pushMerged(m.role, m.content);
+    }
+  }
+
+  // Ensure the conversational history ends on the current user turn.
+  const lastMsg = messages[messages.length - 1];
+  if (!lastMsg || lastMsg.role !== "user") {
+    pushMerged("user", input.userText);
+  }
+
+  if (input.toolResults.length > 0) {
+    const serialized = JSON.stringify(
+      input.toolResults.map((r) => ({ name: r.name, ok: r.ok, receipt: r.receipt, data: r.data })),
+    );
+    messages.push({ role: "assistant", content: "Consultando a agenda da clínica..." });
+    messages.push({
+      role: "user",
+      content: `RESULTADOS_DAS_TOOLS_NO_TURNO (use apenas estes dados reais; chame outra tool se necessário ou responda ao paciente de forma natural):\n${serialized}`,
+    });
+  }
+
+  return messages;
+}
+
 /**
  * Zero-dependency OpenAI-compatible adapter (works with OpenAI and Gemini /v1beta/openai/chat/completions).
- * Used ONLY when LLM_API_KEY is explicitly configured; throws explicitly on upstream failures.
+ * Used ONLY when LLM_API_KEY / GEMINI_API_KEY / GOOGLE_API_KEY is explicitly configured.
+ * Throws explicitly on upstream failures so callers decide how to handle resilience.
  */
 export class OpenAiCompatModel implements AgentModel {
   readonly name: string;
@@ -31,32 +135,16 @@ export class OpenAiCompatModel implements AgentModel {
   private readonly timeoutMs: number;
 
   constructor(config: OpenAiCompatConfig) {
-    const base = (config.baseUrl ?? "https://api.openai.com/v1").replace(/\/+$/, "");
-    this.endpoint = `${base}/chat/completions`;
+    const resolved = resolveEndpointAndModel(config);
+    this.endpoint = resolved.endpoint;
     this.apiKey = config.apiKey;
-    this.model = config.model ?? "gpt-4o-mini";
+    this.model = resolved.model;
     this.timeoutMs = config.timeoutMs ?? 15_000;
     this.name = `openai-compat:${this.model}`;
   }
 
   async generate(input: AgentModelInput): Promise<AgentModelOutput> {
-    const messages: Array<Record<string, unknown>> = [
-      { role: "system", content: input.built.staticPrefix },
-      { role: "system", content: input.built.dynamicBlock },
-      ...input.built.messages.map((m) => ({
-        role: m.role === "tool" ? "assistant" : m.role,
-        content: m.content,
-      })),
-    ];
-
-    if (input.toolResults.length > 0) {
-      messages.push({
-        role: "system",
-        content: `RESULTADOS_DAS_TOOLS_NO_TURNO: ${JSON.stringify(
-          input.toolResults.map((r) => ({ name: r.name, ok: r.ok, receipt: r.receipt, data: r.data })),
-        )}`,
-      });
-    }
+    const messages = buildProviderMessages(input);
 
     const res = await fetch(this.endpoint, {
       method: "POST",
@@ -66,7 +154,7 @@ export class OpenAiCompatModel implements AgentModel {
       },
       body: JSON.stringify({
         model: this.model,
-        temperature: 0.1,
+        temperature: 0.2,
         messages,
         tools: OPENAI_TOOL_DEFINITIONS,
         tool_choice: "auto",
@@ -76,7 +164,7 @@ export class OpenAiCompatModel implements AgentModel {
 
     if (!res.ok) {
       const errBody = await res.text().catch(() => "");
-      throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 200)}`);
+      throw new Error(`LLM upstream falhou (HTTP ${res.status}): ${errBody.slice(0, 260)}`);
     }
 
     const json = (await res.json()) as ChatCompletionResponse;
@@ -100,7 +188,7 @@ export class OpenAiCompatModel implements AgentModel {
             throw new Error(`Argumentos JSON inválidos ou truncados retornados pelo provedor LLM para a tool "${fnName}".`);
           }
         }
-        const validated = TOOL_SCHEMAS[fnName].parse(rawArgs) as Record<string, unknown>;
+        const validated = TOOL_SCHEMAS[fnName].parse(cleanOptionalArgs(rawArgs)) as Record<string, unknown>;
         parsedCalls.push({ name: fnName, args: validated });
       }
       return { toolCalls: parsedCalls };

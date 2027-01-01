@@ -148,10 +148,11 @@ export function executeTool(call: ToolCallRequest, ctx: ToolExecutionContext): T
     if (call.name === "marcar_consulta") {
       // Security invariant: patientId ALWAYS comes from session context.
       const parsed = MarcarConsultaSchema.parse(call.args);
+      const startsAtMs = parsed.startsAtMs ?? resolveSlotUtcMs(parsed.dateYmd!, parsed.timeHm!, clinic.timeZone);
       const created = store.createAppointment({
         clinicId, professionalId: parsed.professionalId, serviceId: parsed.serviceId,
         patientId, patientName, beneficiaryName: parsed.beneficiaryName ?? null,
-        startsAtMs: parsed.startsAtMs, notes: parsed.notes ?? null, actor: "whatsapp-agent",
+        startsAtMs, notes: parsed.notes ?? null, actor: "whatsapp-agent",
       });
       const pro = store.getProfessional(created.professionalId);
       const svc = store.getService(created.serviceId);
@@ -190,7 +191,8 @@ export function executeTool(call: ToolCallRequest, ctx: ToolExecutionContext): T
         const receipt: TurnMutationReceipt = { action: "RESCHEDULE", ok: false, errorCode: "APPOINTMENT_NOT_FOUND", message: `Consulta ${parsed.appointmentIdOrCode} não encontrada para este paciente.` };
         return { name: call.name, ok: false, data: { ok: false, message: receipt.message }, receipt };
       }
-      const updated = store.updateAppointment(target.id, { startsAtMs: parsed.startsAtMs, professionalId: parsed.professionalId ?? target.professionalId });
+      const startsAtMs = parsed.startsAtMs ?? resolveSlotUtcMs(parsed.dateYmd!, parsed.timeHm!, clinic.timeZone);
+      const updated = store.updateAppointment(target.id, { startsAtMs, professionalId: parsed.professionalId ?? target.professionalId });
       const pro = store.getProfessional(updated.professionalId);
       const svc = store.getService(updated.serviceId);
       const z = getZonedParts(updated.startsAtMs, clinic.timeZone);

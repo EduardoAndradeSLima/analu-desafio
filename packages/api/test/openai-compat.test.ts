@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { AnaluStore, localDateTimeToUtcMs } from "@analu/core";
-import { OpenAiCompatModel, buildContext } from "../dist/index.js";
+import { OpenAiCompatModel, buildContext, resolveEndpointAndModel } from "../dist/index.js";
 
 const originalFetch = globalThis.fetch;
 
@@ -80,5 +80,85 @@ describe("OpenAiCompatModel adapter", () => {
       new Response(JSON.stringify({ choices: [] }), { status: 200, headers: { "content-type": "application/json" } });
     const model = new OpenAiCompatModel({ apiKey: "sk-test-fake" });
     await assert.rejects(() => model.generate(makeInput()), /choices\[0\]\.message ausente/);
+  });
+
+  it("normalizes Gemini endpoint/model, strips null/empty optional args, and accepts dateYmd + timeHm", async () => {
+    const r1 = resolveEndpointAndModel({ apiKey: "AIzaFakeKey123" });
+    assert.equal(r1.endpoint, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(r1.model, "gemini-2.5-flash");
+
+    const r2 = resolveEndpointAndModel({
+      apiKey: "AIzaFakeKey123",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+      model: "models/gemini-2.5-flash",
+    });
+    assert.equal(r2.endpoint, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(r2.model, "gemini-2.5-flash");
+
+    let calledUrl = "";
+    globalThis.fetch = async (url) => {
+      calledUrl = String(url);
+      return new Response(
+        JSON.stringify({
+          choices: [{
+            message: {
+              tool_calls: [{
+                function: {
+                  name: "marcar_consulta",
+                  arguments: JSON.stringify({
+                    professionalId: "pro-camila",
+                    serviceId: "svc-consulta",
+                    dateYmd: "2027-01-04",
+                    timeHm: "09:30",
+                    beneficiaryName: null,
+                    notes: "",
+                  }),
+                },
+              }],
+            },
+          }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const model = new OpenAiCompatModel({ apiKey: "AIzaFakeKey123" });
+    const out = await model.generate(makeInput());
+    assert.equal(calledUrl, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
+    assert.equal(out.toolCalls?.[0]?.name, "marcar_consulta");
+    assert.equal(out.toolCalls?.[0]?.args.dateYmd, "2027-01-04");
+    assert.equal(out.toolCalls?.[0]?.args.timeHm, "09:30");
+    assert.equal("beneficiaryName" in (out.toolCalls?.[0]?.args ?? {}), false);
+    assert.equal("notes" in (out.toolCalls?.[0]?.args ?? {}), false);
+  });
+
+  it("sends a single leading system message and ends with role=user on multi-step tool results", async () => {
+    let sentMessages: Array<{ role: string; content: string }> = [];
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { messages: Array<{ role: string; content: string }> };
+      sentMessages = body.messages;
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "Temos vagas às 09:00 e 09:30." } }] }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    const model = new OpenAiCompatModel({ apiKey: "AIzaFakeKey123" });
+    const input = makeInput();
+    const out = await model.generate({
+      ...input,
+      step: 1,
+      toolResults: [{
+        name: "listar_horarios",
+        ok: true,
+        data: { dateYmd: "2026-06-16", slots: [{ label: "09:00" }, { label: "09:30" }] },
+        receipt: { action: "QUERY", ok: true, message: "2 horários livres" },
+      }],
+    });
+    assert.equal(out.reply, "Temos vagas às 09:00 e 09:30.");
+    assert.equal(sentMessages.filter((m) => m.role === "system").length, 1);
+    assert.equal(sentMessages[0]?.role, "system");
+    assert.equal(sentMessages[sentMessages.length - 1]?.role, "user");
+    assert.ok(sentMessages[sentMessages.length - 1]?.content.includes("RESULTADOS_DAS_TOOLS_NO_TURNO"));
   });
 });

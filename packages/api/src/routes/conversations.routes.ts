@@ -152,6 +152,7 @@ export function createConversationRoutes(store: AnaluStore, nowFn: () => number)
       stepsUsed: result.stepsUsed,
       blockedHallucination: result.blockedHallucination,
       modelName: result.modelName,
+      llmFallbackError: result.llmFallbackError ?? null,
       contextStats: result.contextStats,
       conversation,
       messages,

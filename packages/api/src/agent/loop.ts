@@ -14,6 +14,7 @@ export interface AgentTurnResult {
   stepsUsed: number;
   blockedHallucination: boolean;
   modelName: string;
+  llmFallbackError?: string | null;
   contextStats: {
     optimizedTokens: number;
     naiveTokens: number;
@@ -37,15 +38,25 @@ export interface RunAgentTurnInput {
 }
 
 export function resolveConfiguredModel(): AgentModel {
-  const apiKey = process.env.LLM_API_KEY?.trim();
+  const apiKey = (
+    process.env.LLM_API_KEY ??
+    process.env.GEMINI_API_KEY ??
+    process.env.GOOGLE_API_KEY
+  )?.trim();
   if (apiKey) {
     return new OpenAiCompatModel({
       apiKey,
-      baseUrl: process.env.LLM_BASE_URL,
-      model: process.env.LLM_MODEL,
+      baseUrl: process.env.LLM_BASE_URL?.trim() || undefined,
+      model: process.env.LLM_MODEL?.trim() || undefined,
     });
   }
   return new DeterministicClinicModel();
+}
+
+function sanitizeErrorMessage(err: unknown, apiKey?: string): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const redacted = apiKey && apiKey.length >= 6 ? raw.split(apiKey).join("[REDACTED]") : raw;
+  return redacted.slice(0, 260);
 }
 
 export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnResult> {
@@ -104,6 +115,8 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
   const toolsCalled: string[] = [];
   const receipts: TurnMutationReceipt[] = [];
   const toolResults: ToolExecutionResult[] = [];
+  let activeModel: AgentModel = model;
+  let llmFallbackError: string | null = null;
   let rawReply = "";
   let stepsUsed = 0;
 
@@ -114,9 +127,25 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
       nowMs, budget: { maxTokens: input.contextBudgetTokens ?? 1400 },
       messages: store.getMessages(conversationId), professionals: pros, services,
     });
-    const out = await model.generate({
+    const genInput = {
       clinic, professionals: pros, services, built: stepBuilt, userText, nowMs, step, toolResults,
-    });
+    };
+    let out;
+    try {
+      out = await activeModel.generate(genInput);
+    } catch (err) {
+      // Explicit injected models (unit tests) still propagate errors; env-configured LLM falls back cleanly.
+      if (input.model) throw err;
+      const envKey = (
+        process.env.LLM_API_KEY ??
+        process.env.GEMINI_API_KEY ??
+        process.env.GOOGLE_API_KEY
+      )?.trim();
+      llmFallbackError = sanitizeErrorMessage(err, envKey);
+      console.warn(`[analu-agent] Fallback para deterministic-clinic-v3: ${llmFallbackError}`);
+      activeModel = new DeterministicClinicModel();
+      out = await activeModel.generate(genInput);
+    }
 
     if (out.toolCalls && out.toolCalls.length > 0) {
       for (const call of out.toolCalls) {
@@ -145,6 +174,7 @@ export async function runAgentTurn(input: RunAgentTurnInput): Promise<AgentTurnR
 
   return {
     silenced: false, httpStatus: 200, reply: verified.safeReply, toolsCalled, receipts,
-    stepsUsed, blockedHallucination: verified.blockedHallucination, modelName: model.name, contextStats,
+    stepsUsed, blockedHallucination: verified.blockedHallucination, modelName: activeModel.name,
+    llmFallbackError, contextStats,
   };
 }
